@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as c from '../docs/core.js';
+
+const habit = (o = {}) => ({
+  id: 'h', name: 'Test', emoji: '', color: 0, unit: '', step: 1, goal: 2, direction: 'min',
+  period: 'day', order: 0, createdDay: '2026-03-01', updatedAt: 1, ...o,
+});
+const T = (o) => new Map(Object.entries(o));
+
+test('périodes : semaine du lundi, fin de mois, changements d’heure', () => {
+  assert.equal(c.periodStart('2026-03-01', 'week'), '2026-02-23'); // dimanche
+  assert.equal(c.periodEnd('2026-03-01', 'week'), '2026-03-01');
+  assert.equal(c.periodEnd('2028-02-10', 'month'), '2028-02-29');
+  assert.equal(c.periodEnd('2026-01-31', 'month'), '2026-01-31');
+  assert.equal(c.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(c.daysBetween('2026-03-28', '2026-03-30'), 2);
+});
+
+test('série « au moins » : le jour en cours ne la casse pas', () => {
+  const h = habit();
+  assert.equal(c.streak(h, T({ '2026-03-08': 2, '2026-03-09': 3 }), '2026-03-10'), 2);
+  assert.equal(c.streak(h, T({ '2026-03-08': 2, '2026-03-09': 3, '2026-03-10': 2 }), '2026-03-10'), 3);
+  assert.equal(c.streak(h, T({ '2026-03-07': 2, '2026-03-08': 1 }), '2026-03-09'), 0);
+});
+
+test('série « au plus » : depuis la création, cassée par un dépassement', () => {
+  const h = habit({ direction: 'max' });
+  assert.equal(c.streak(h, T({}), '2026-03-05'), 4);
+  assert.equal(c.streak(h, T({ '2026-03-03': 5 }), '2026-03-05'), 1);
+  assert.equal(c.streak(h, T({ '2026-03-05': 3 }), '2026-03-05'), 0);
+});
+
+test('série : objectif zéro terminée à la première période', () => {
+  assert.equal(c.streak(habit({ goal: 0 }), T({}), '2026-03-03'), 3);
+});
+
+test('statistiques : moyenne sur la durée réellement suivie', () => {
+  const s = c.stats(habit(), T({ '2026-03-01': 4, '2026-03-04': 2 }), '2026-03-04');
+  assert.deepEqual([s.span, s.total7, s.perDay, s.active, s.last], [4, 6, 1.5, 2, '2026-03-04']);
+});
+
+test('historique hebdomadaire : 12 semaines contiguës', () => {
+  const rows = c.history(habit({ period: 'week' }), T({ '2026-03-04': 3 }), '2026-03-04');
+  assert.equal(rows.length, 12);
+  assert.equal(rows.at(-1).total, 3);
+  for (let i = 1; i < 12; i++) assert.equal(c.addDays(rows[i - 1].end, 1), rows[i].start);
+});
+
+test('fusion : union des saisies, la suppression la plus récente gagne', () => {
+  const a = c.emptyState();
+  c.put(a, 'habits', habit());
+  let b = structuredClone(a);
+  const e1 = c.addEntry(a, 'h', '2026-03-02', 1);
+  c.addEntry(b, 'h', '2026-03-02', 2);
+  let m = c.merge(a, b);
+  assert.equal(c.dayTotals(m, 'h').get('2026-03-02'), 3);
+  b = c.merge(b, m);
+  c.removeEntry(b, e1.id);
+  m = c.merge(a, b);
+  assert.equal(c.dayTotals(m, 'h').get('2026-03-02'), 2);
+});
+
+test('restauration : ramène ce qui a été supprimé', () => {
+  const s = c.emptyState();
+  c.put(s, 'habits', habit());
+  c.addEntry(s, 'h', '2026-03-02', 1);
+  const backup = structuredClone(s);
+  c.removeHabit(s, 'h');
+  assert.equal(c.liveHabits(s).length, 0);
+  const r = c.restore(s, backup);
+  assert.equal(c.liveHabits(r).length, 1);
+  assert.equal(c.habitEntries(r, 'h').length, 1);
+});
+
+test('normalisation : rejette les données invalides', () => {
+  const n = c.normalize({
+    habits: { h: habit({ color: 99, step: -1, period: 'toString' }), x: null },
+    entries: {
+      ok: { id: 'ok', habitId: 'h', day: '2026-03-02', value: 1, updatedAt: 1 },
+      ko: { id: 'ko', habitId: 'h', day: '2026-02-31', value: 1, updatedAt: 1 },
+    },
+  });
+  assert.deepEqual([n.habits.h.color, n.habits.h.step, n.habits.h.period], [0, 1, 'day']);
+  assert.deepEqual(Object.keys(n.entries), ['ok']);
+  assert.deepEqual(c.normalize(null), c.emptyState());
+});
+
+test('nombres saisis à la française', () => {
+  assert.equal(c.parseNumber('1,5'), 1.5);
+  assert.equal(c.parseNumber(' 10 000 '), 10000);
+  for (const bad of ['', 'abc', '-1', '1,2,3', 'Infinity']) assert.equal(c.parseNumber(bad), null);
+});
