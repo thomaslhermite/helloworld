@@ -1,43 +1,49 @@
 # Habitudes
 
 App web pour iPhone : compter (cafés, verres d'eau) et mesurer (minutes, km) ses habitudes.
-Elle s'installe sur l'écran d'accueil, fonctionne hors ligne et n'exige aucun compte.
+Elle s'installe sur l'écran d'accueil et fonctionne hors ligne. Le compte est facultatif : il sert
+à retrouver ses données ailleurs et à partager certaines habitudes avec son foyer.
 
-## Mettre en ligne (GitHub Pages)
+L'app et les données sont hébergées sur votre compte Cloudflare.
 
-1. Dans le dépôt GitHub : **Settings > Pages**.
-2. **Source** : *Deploy from a branch*. Choisir la branche et le dossier **/docs**, puis **Save**.
-3. Après une minute ou deux, l'app est sur `https://thomaslhermite.github.io/helloworld/`.
+## Mettre en ligne sur Cloudflare
+
+Sans rien installer, depuis https://dash.cloudflare.com :
+
+1. **Workers & Pages > Create**, puis importer un dépôt Git et choisir `helloworld`.
+2. Garder le nom **habitudes** (il doit être le même que dans `wrangler.jsonc`), la commande de
+   déploiement `npx wrangler deploy`, et choisir comme branche de production celle qui contient ce code.
+3. Déployer. L'app est à l'adresse `https://habitudes.<votre-sous-domaine>.workers.dev`.
+4. **Créer votre compte dans l'app tout de suite** : le premier compte est libre, les suivants
+   demandent une invitation.
+
+La base de données est créée automatiquement. Ou, depuis un ordinateur : `npm install`, puis `npm run deploy`.
 
 ## Installer sur l'iPhone
 
-Ouvrir le lien dans **Safari**, bouton **Partager**, puis **Sur l'écran d'accueil**.
-À faire avant de saisir des données : l'app installée a son propre stockage.
+Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ouvrir l'app depuis l'icône.
 
-## Partager
+## Partager des habitudes
 
-Onglet **Compte > Envoyer le lien**. Chaque personne a ses habitudes et ses saisies, séparées des vôtres.
+1. **Compte > Inviter quelqu'un** : la personne crée son compte avec le code (une seule utilisation, 7 jours).
+2. Dans le réglage d'une habitude, cocher **Partager avec mon foyer**.
 
-## Activer la connexion (facultatif)
+Chacun fait ses propres saisies. Pour une habitude partagée, les membres voient les totaux par jour des autres.
+Les habitudes non partagées ne sont jamais envoyées aux autres membres.
 
-Elle sert à retrouver ses données sur un autre appareil. Il faut un projet [Supabase](https://supabase.com).
+## À savoir
 
-1. Créer un projet, puis exécuter `supabase/schema.sql` dans **SQL Editor**.
-2. Dans les réglages d'URL de **Authentication**, mettre l'adresse de l'app comme **Site URL**.
-3. Copier l'URL du projet et la clé **publishable** (ou **anon**) dans `docs/config.js`.
-   Jamais la clé **secret** / **service_role**.
-
-Chacun crée son compte dans l'app. La base n'autorise l'accès qu'à ses propres données ;
-l'administrateur du projet Supabase peut, lui, tout consulter.
-L'app ne propose pas encore de réinitialiser un mot de passe oublié.
+- Le titulaire du compte Cloudflare peut techniquement consulter toute la base.
+- Un mot de passe oublié ne peut pas être récupéré dans l'app.
+- **Compte > Exporter** enregistre une copie de ses données.
 
 ## Développement
 
-`npm start` lance l'app sur http://localhost:8080, `npm test` lance les tests. Aucune dépendance.
+`npm install`, puis `npm start` (app et serveur en local) et `npm test`.
 
 | Fichier | Rôle |
 |---|---|
 | `docs/core.js` | dates, objectifs, statistiques, fusion |
-| `docs/sync.js` | compte et synchronisation |
-| `docs/app.js` | interface |
+| `docs/app.js`, `docs/sync.js` | interface, appels au serveur |
 | `docs/sw.js` | hors ligne (y ajouter tout nouveau fichier) |
+| `src/worker.js` | comptes, base de données, partage |

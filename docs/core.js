@@ -3,7 +3,10 @@
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois' };
 export const COLOR_COUNT = 8;
 
-export const emptyState = () => ({ habits: {}, entries: {} });
+// `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
+// `shared` : ce que le foyer partage, en lecture seule.
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [] });
+export const emptyState = () => ({ habits: {}, entries: {}, dirty: {}, cursor: 0, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -120,6 +123,7 @@ export function history(habit, totals, today) {
 export function put(state, kind, item) {
   const prev = state[kind][item.id];
   const updatedAt = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1);
+  state.dirty[item.id] = updatedAt;
   return (state[kind][item.id] = { ...prev, ...item, updatedAt });
 }
 
@@ -135,16 +139,62 @@ export function removeHabit(state, id) {
 }
 
 // Fusion élément par élément : la version la plus récente gagne.
-export function merge(a, b) {
-  const out = emptyState();
+// `send` : les éléments venus de `b` restent à envoyer au serveur.
+export function merge(a, b, { send = false } = {}) {
+  const out = { ...a, dirty: { ...a.dirty } };
   for (const kind of ['habits', 'entries']) {
     out[kind] = { ...a[kind] };
     for (const [id, item] of Object.entries(b[kind])) {
       const mine = out[kind][id];
-      if (!mine || item.updatedAt > mine.updatedAt) out[kind][id] = item;
+      if (mine && item.updatedAt <= mine.updatedAt) continue;
+      out[kind][id] = item;
+      if (send || b.dirty?.[id]) out.dirty[id] = item.updatedAt;
+      else delete out.dirty[id];
     }
   }
   return out;
+}
+
+// --- Échanges avec le serveur ---
+
+export function outgoing(state, max = 500) {
+  const out = { habits: {}, entries: {} };
+  for (const id of Object.keys(state.dirty).slice(0, max)) {
+    if (state.habits[id]) out.habits[id] = state.habits[id];
+    else if (state.entries[id]) out.entries[id] = state.entries[id];
+  }
+  return out;
+}
+
+export function receive(state, sent, reply) {
+  const next = merge(state, normalize(reply));
+  for (const item of [...Object.values(sent.habits), ...Object.values(sent.entries)]) {
+    if (next.dirty[item.id] === item.updatedAt) delete next.dirty[item.id]; // pas modifié depuis l'envoi
+  }
+  next.cursor = reply.cursor;
+  if (reply.shared) {
+    next.shared = normalizeShared({ ...reply.shared, habits: Object.fromEntries(reply.shared.habits.map((h) => [h.id, h])) });
+  }
+  return next;
+}
+
+// --- Foyer ---
+
+export const sharedHabits = (state) =>
+  Object.values(state.shared.habits).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+
+export const findHabit = (state, id) => {
+  const own = state.habits[id];
+  return own && !own.deleted ? own : state.shared.habits[id] ?? null;
+};
+
+// Pour une habitude partagée : les totaux par jour de chaque autre membre.
+export function memberTotals(state, habit) {
+  if (!habit.ownerId && !habit.shared) return [];
+  return state.shared.members.map((m) => ({
+    ...m,
+    totals: new Map(state.shared.totals.filter((t) => t.habitId === habit.id && t.userId === m.id).map((t) => [t.day, t.total])),
+  }));
 }
 
 // Restaure une sauvegarde, y compris les éléments supprimés depuis.
@@ -158,14 +208,26 @@ export function restore(current, backup) {
       bumped[kind][id] = mine?.deleted ? { ...item, updatedAt: Math.max(now, mine.updatedAt + 1) } : item;
     }
   }
-  return merge(current, bumped);
+  return merge(current, bumped, { send: true });
+}
+
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+const isDay = (v) => /^\d{4}-\d\d-\d\d$/.test(v) && dayKey(parseDay(v)) === v;
+
+function normalizeShared(raw) {
+  const out = emptyShared();
+  if (!raw) return out;
+  out.stamp = String(raw.stamp ?? '');
+  out.members = (raw.members ?? []).map((m) => ({ id: String(m.id), name: String(m.name) }));
+  out.habits = normalize({ habits: raw.habits }).habits;
+  for (const h of Object.values(out.habits)) h.ownerId = String(raw.habits[h.id]?.ownerId ?? '');
+  out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
+  return out;
 }
 
 // Ne garde que des données bien formées (sauvegarde importée, stockage abîmé…).
 export function normalize(raw) {
   const out = emptyState();
-  const num = (v) => typeof v === 'number' && Number.isFinite(v);
-  const isDay = (v) => /^\d{4}-\d\d-\d\d$/.test(v) && dayKey(parseDay(v)) === v;
   for (const h of Object.values(raw?.habits ?? {})) {
     if (!h || typeof h.id !== 'string' || !num(h.updatedAt)) continue;
     out.habits[h.id] = {
@@ -181,6 +243,7 @@ export function normalize(raw) {
       order: num(h.order) ? h.order : 0,
       createdDay: isDay(h.createdDay) ? h.createdDay : dayKey(),
       archived: !!h.archived,
+      shared: !!h.shared,
       deleted: !!h.deleted,
       updatedAt: h.updatedAt,
     };
@@ -192,6 +255,9 @@ export function normalize(raw) {
       at: num(e.at) ? e.at : e.updatedAt, deleted: !!e.deleted, updatedAt: e.updatedAt,
     };
   }
+  for (const [id, at] of Object.entries(raw?.dirty ?? {})) if (num(at) && (out.habits[id] || out.entries[id])) out.dirty[id] = at;
+  if (num(raw?.cursor)) out.cursor = raw.cursor;
+  if (raw?.shared && typeof raw.shared === 'object') out.shared = normalizeShared(raw.shared);
   return out;
 }
 

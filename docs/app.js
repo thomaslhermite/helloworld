@@ -1,12 +1,12 @@
 import * as c from './core.js';
-import { createClient } from './sync.js';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { api } from './sync.js';
 
 const $ = (id) => document.getElementById(id);
 const [main, tabs, sheet, toastBox] = ['main', 'tabs', 'sheet', 'toast'].map($);
 
-// Le lien de confirmation d'e-mail ramène ici avec des jetons : on ne les garde pas dans l'URL.
-if (/access_token|error_code/.test(location.hash)) history.replaceState(null, '', location.pathname);
+// Lien d'invitation : le code est repris dans le formulaire de création de compte.
+const invitation = /^#invitation-(\w+)$/.exec(location.hash)?.[1] ?? '';
+if (invitation) history.replaceState(null, '', location.pathname);
 
 // --- Construction du DOM (le texte saisi n'est jamais interprété comme du HTML) ---
 
@@ -66,36 +66,47 @@ function save() {
 
 // --- Synchronisation ---
 
-const client = SUPABASE_URL && SUPABASE_KEY
-  ? createClient(SUPABASE_URL, SUPABASE_KEY, { getSession: () => session, setSession })
-  : null;
-let syncTimer, running = null;
+let syncTimer, running = null, expired = false;
 function scheduleSync() {
-  if (!client || !session) return;
+  if (!session) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(syncNow, 1500);
 }
 async function syncNow() {
-  if (!client || !session) return false;
+  if (!session) return false;
   if (running) { // une modification a pu arriver pendant l'envoi en cours
     await running;
     return syncNow();
   }
-  const { userId } = session;
-  running = client.sync(userId, (remote) => {
-    state = c.merge(state, remote);
-    writeJson(dataKey(userId), state);
-    return state;
-  }).then(() => {
-    syncStatus = `Synchronisé à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`;
-    return true;
-  }, (e) => {
-    if (e.code !== 'signed_out') syncStatus = `${e.message} Vos saisies restent enregistrées sur ce téléphone.`;
-    return false;
-  });
+  running = exchange(session.userId);
   const ok = await running;
   running = null;
-  render();
+  return ok;
+}
+async function exchange(userId) {
+  let changed = tab === 'account';
+  let rejected = 0;
+  let ok = true;
+  try {
+    do {
+      const sent = c.outgoing(state);
+      const reply = await api('sync', { ...sent, cursor: state.cursor, stamp: state.shared.stamp });
+      if (session?.userId !== userId) return false; // déconnexion pendant l'envoi
+      changed ||= !!reply.shared || Object.keys(reply.habits).length > 0 || Object.keys(reply.entries).length > 0;
+      rejected += reply.rejected.length;
+      state = c.receive(state, sent, reply);
+      writeJson(dataKey(userId), state);
+    } while (Object.keys(state.dirty).length);
+    expired = false;
+    syncStatus = rejected
+      ? 'Certaines données appartiennent à un autre compte : elles restent sur ce téléphone seulement.'
+      : `Synchronisé à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`;
+  } catch (e) {
+    ok = false;
+    if (e.code === 'signed_out') expired = true;
+    syncStatus = `${e.message} Vos saisies restent enregistrées sur ce téléphone.`;
+  }
+  if (changed) render();
   return ok;
 }
 
@@ -140,7 +151,7 @@ function todayScreen() {
   const today = c.dayKey();
   const day = viewedDay ?? today;
   const move = (n) => { const d = c.addDays(day, n); viewedDay = d >= today ? null : d; render(); };
-  const habits = c.liveHabits(state);
+  const habits = [...c.liveHabits(state), ...c.sharedHabits(state)];
   if (!habits.length) {
     return [h('h1', null, 'Saisie'), h('div', { class: 'card empty' },
       h('span', { class: 'emoji', 'aria-hidden': 'true' }, '🌱'),
@@ -178,8 +189,16 @@ function habitCard(habit, day) {
         class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
         onclick: () => { c.addEntry(state, habit.id, day, habit.step); save(); },
       }, '+')),
-    habit.goal ? h('div', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${ratio * 100}%` } })) : null);
+    habit.goal ? h('div', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${ratio * 100}%` } })) : null,
+    sharedLine(habit, day));
 }
+
+function sharedLine(habit, day) {
+  if (!habit.shared || !session) return null;
+  const others = c.memberTotals(state, habit).map((m) => `${m.name} : ${fmt(c.periodTotal(habit, m.totals, day))}`);
+  return h('p', { class: 'shared' }, `Partagée${others.length ? ` · ${others.join(' · ')}` : ''}`);
+}
+const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'le foyer';
 
 function habitsScreen() {
   const habits = c.liveHabits(state);
@@ -194,14 +213,18 @@ function habitsScreen() {
     h('div', { class: 'habit grow' },
       h('button', { class: 'open', 'aria-label': `Modifier ${habit.name}`, 'data-key': `edit-${habit.id}`, onclick: () => editHabit(habit) },
         icon(habit),
-        h('span', { class: 'grow' }, h('span', { class: 'name' }, habit.name), h('span', { class: 'sub' }, goalText(habit))))),
+        h('span', { class: 'grow' }, h('span', { class: 'name' }, habit.name), h('span', { class: 'sub' }, goalText(habit) + (habit.shared && session ? ' · partagée' : ''))))),
     i == null ? null : [
       h('button', { class: 'icon', 'aria-label': `Monter ${habit.name}`, 'data-key': `up-${habit.id}`, disabled: i === 0, onclick: () => swap(i, i - 1) }, '↑'),
       h('button', { class: 'icon', 'aria-label': `Descendre ${habit.name}`, 'data-key': `down-${habit.id}`, disabled: i === habits.length - 1, onclick: () => swap(i, i + 1) }, '↓')]);
+  const received = c.sharedHabits(state);
   return [
     h('h1', null, 'Mes habitudes'),
     ...habits.map(row),
     h('button', { class: 'btn primary', 'data-key': 'new', onclick: () => editHabit() }, 'Nouvelle habitude'),
+    ...(received.length ? [h('h2', null, 'Partagées avec moi'), ...received.map((x) => h('div', { class: `card habit col${x.color}` },
+      icon(x), h('span', { class: 'grow' }, h('span', { class: 'name' }, x.name),
+        h('span', { class: 'sub' }, `${goalText(x)} · réglée par ${ownerName(x)}`))))] : []),
     ...(archived.length ? [h('h2', null, 'Archivées'), ...archived.map((x) => row(x))] : []),
   ];
 }
@@ -215,9 +238,16 @@ function accountScreen() {
       h('p', { class: 'muted' }, 'Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». Faites-le avant de saisir vos habitudes : l’app installée a son propre stockage, et Safari peut effacer celui d’un site non visité pendant 7 jours.')),
     h('div', { class: 'card' }, ...connectionCard()),
     h('div', { class: 'card' },
-      h('strong', null, 'Partager l’app'),
-      h('p', { class: 'muted' }, 'Le lien ne contient aucune de vos données. Chaque personne a ses propres habitudes et ses propres saisies.'),
-      h('button', { class: 'btn', onclick: shareApp }, 'Envoyer le lien')),
+      h('strong', null, session ? 'Mon foyer' : 'Partager l’app'),
+      ...(session ? [
+        h('p', { class: 'muted' }, state.shared.members.length
+          ? `Avec vous : ${state.shared.members.map((m) => m.name).join(', ')}.` : 'Vous êtes la seule personne pour l’instant.',
+          ' Les membres voient les habitudes marquées « Partagée », et rien d’autre.'),
+        h('button', { class: 'btn', onclick: inviteSheet }, 'Inviter quelqu’un'),
+      ] : [
+        h('p', { class: 'muted' }, 'Le lien ne contient aucune de vos données. Pour partager des habitudes, connectez-vous puis invitez la personne.'),
+        h('button', { class: 'btn', onclick: () => shareLink('Une app pour suivre tes habitudes.', appUrl()) }, 'Envoyer le lien'),
+      ])),
     h('div', { class: 'card' },
       h('strong', null, 'Sauvegarde'),
       h('p', { class: 'muted' }, 'Enregistrez une copie de vos données dans un fichier, ou restaurez-la.'),
@@ -230,18 +260,20 @@ function connectionCard() {
   if (session) {
     return [
       h('strong', null, 'Connecté'),
-      h('p', { class: 'muted', style: { overflowWrap: 'anywhere' } }, session.email),
+      h('p', { class: 'muted' }, session.name),
       h('p', { class: 'muted', role: 'status' }, syncStatus || 'Synchronisation en attente.'),
-      client && h('button', { class: 'btn', 'data-key': 'sync', onclick: syncNow }, 'Synchroniser maintenant'),
+      expired
+        ? h('button', { class: 'btn primary', onclick: () => signInSheet() }, 'Se reconnecter')
+        : h('button', { class: 'btn', 'data-key': 'sync', onclick: syncNow }, 'Synchroniser maintenant'),
       h('button', { class: 'btn danger', onclick: signOut }, 'Se déconnecter'),
-    ].filter(Boolean);
+    ];
   }
   return [
     h('strong', null, 'Sans compte'),
-    h('p', { class: 'muted' }, 'Vos données sont enregistrées uniquement sur ce téléphone.',
-      client ? ' Connectez-vous pour les retrouver sur un autre appareil.' : ' La connexion n’est pas activée sur cette version de l’app.'),
-    client && h('button', { class: 'btn primary', onclick: () => signInSheet() }, 'Se connecter ou créer un compte'),
-  ].filter(Boolean);
+    h('p', { class: 'muted' }, 'Vos données sont enregistrées uniquement sur ce téléphone. Connectez-vous pour les retrouver ailleurs et partager des habitudes.'),
+    h('button', { class: 'btn primary', onclick: () => signInSheet() }, 'Se connecter'),
+    h('button', { class: 'btn', onclick: () => signInSheet(true) }, 'Créer un compte'),
+  ];
 }
 
 // --- Feuilles ---
@@ -285,6 +317,7 @@ function editHabit(habit) {
         order: Math.max(-1, ...c.liveHabits(state).map((x) => x.order)) + 1,
       }),
       name, emoji: f.emoji.trim(), color: Number(f.color), unit: f.unit.trim(), step, goal, direction: f.direction, period: f.period,
+      shared: session ? f.shared === 'on' : !!habit?.shared,
     });
     save();
     sheet.close();
@@ -305,6 +338,12 @@ function editHabit(habit) {
       h('fieldset', null, h('legend', null, 'Couleur'),
         h('div', { class: 'swatches' }, ...['Vert', 'Bleu', 'Orange', 'Violet', 'Rose', 'Turquoise', 'Ocre', 'Gris'].map((label, i) =>
           h('label', { class: `col${i}` }, h('input', { type: 'radio', name: 'color', value: i, 'aria-label': label, checked: v.color === i }), h('i'))))),
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', name: 'shared', checked: !!v.shared, disabled: !session }),
+        h('span', null, h('strong', null, 'Partager avec mon foyer'),
+          h('span', { class: 'sub' }, session
+            ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app.'
+            : 'Il faut d’abord se connecter, dans l’onglet Compte.'))),
       error,
       h('button', { class: 'btn primary' }, 'Enregistrer')),
     habit && h('div', { style: { marginTop: '10px' } },
@@ -326,12 +365,13 @@ function editHabit(habit) {
 }
 
 function openHabit(id, day) {
-  const habit = state.habits[id];
-  if (!habit || habit.deleted) return sheet.close();
+  const habit = c.findHabit(state, id);
+  if (!habit) return sheet.close();
   const today = c.dayKey();
   const totals = c.dayTotals(state, id);
   const s = c.stats(habit, totals, today);
   const entries = c.habitEntries(state, id);
+  const others = session ? c.memberTotals(state, habit) : [];
   const error = h('p', { class: 'error', role: 'alert' });
   const refresh = () => { save(); const y = sheet.scrollTop; openHabit(id, day); sheet.scrollTop = y; };
   const stat = (value, label) => h('div', { class: 'stat' }, h('b', null, value), h('span', { class: 'muted' }, label));
@@ -339,7 +379,7 @@ function openHabit(id, day) {
   const lastText = s.last ? relativeDay(s.last) : 'Jamais';
 
   openSheet(`${habit.emoji} ${habit.name}`.trim(),
-    h('p', { class: 'muted' }, goalText(habit)),
+    h('p', { class: 'muted' }, goalText(habit) + (habit.ownerId ? ` · partagée par ${ownerName(habit)}` : '')),
     h('form', {
       novalidate: true,
       onsubmit: (e) => {
@@ -360,7 +400,7 @@ function openHabit(id, day) {
         field('Jour', h('input', { name: 'day', type: 'date', max: today, value: day }))),
       error,
       h('button', { class: 'btn primary' }, 'Ajouter')),
-    h('h2', null, 'Fréquence'),
+    h('h2', null, others.length ? 'Ma fréquence' : 'Fréquence'),
     h('div', { class: 'stats' },
       stat(amount(habit, s.total7), 'sur 7 jours'),
       stat(amount(habit, s.perDay), s.span === 1 ? 'en moyenne par jour' : `par jour en moyenne (${s.span} j)`),
@@ -368,7 +408,12 @@ function openHabit(id, day) {
       s.streak == null ? stat(lastText, 'dernière saisie') : stat(plural(s.streak, c.PERIODS[habit.period]), 'd’affilée dans l’objectif')),
     h('h2', null, { day: '14 derniers jours', week: '12 dernières semaines', month: '12 derniers mois' }[habit.period]),
     h('div', { class: `col${habit.color}` }, ...chart(habit, totals, today)),
-    h('h2', null, 'Saisies'),
+    ...(others.length ? [h('h2', null, 'Le foyer'), h('div', { class: 'stats' }, ...others.map((m) => {
+      const o = c.stats(habit, m.totals, today);
+      return h('div', { class: 'stat' }, h('b', null, m.name),
+        h('span', { class: 'muted' }, `${progressText(habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
+    }))] : []),
+    h('h2', null, others.length ? 'Mes saisies' : 'Saisies'),
     entries.length
       ? h('div', null, ...entries.slice(0, 50).map((e) => h('div', { class: 'row' },
         h('span', { class: 'grow' }, relativeDay(e.day)), h('strong', null, amount(habit, e.value)),
@@ -402,47 +447,47 @@ function chart(habit, totals, today) {
 
 // --- Compte ---
 
-function signInSheet() {
+function signInSheet(create = false) {
   const error = h('p', { class: 'error', role: 'alert' });
   const onsubmit = async (e) => {
     e.preventDefault();
-    const create = e.submitter?.value === 'create';
-    const f = new FormData(e.target);
-    const email = f.get('email').trim();
-    const password = f.get('password');
-    if (!email || !password) return void (error.textContent = 'Entrez votre e-mail et votre mot de passe.');
-    if (create && password.length < 8) return void (error.textContent = 'Choisissez un mot de passe d’au moins 8 caractères.');
-    const buttons = e.target.querySelectorAll('button');
-    buttons.forEach((b) => (b.disabled = true));
+    const body = Object.fromEntries(new FormData(e.target));
+    const button = e.target.querySelector('.primary');
+    button.disabled = true;
     error.textContent = '';
     try {
-      const s = await (create ? client.signUp(email, password) : client.signIn(email, password));
-      if (s) signedIn(s);
-      else error.textContent = 'Compte créé. Ouvrez le lien reçu par e-mail, puis revenez ici et touchez « Se connecter ».';
+      signedIn(await api(create ? 'signup' : 'login', body));
     } catch (err) {
       error.textContent = err.message;
     }
-    buttons.forEach((b) => (b.disabled = false));
+    button.disabled = false;
   };
-  openSheet('Connexion', h('form', { onsubmit, novalidate: true },
-    field('E-mail', h('input', { name: 'email', type: 'email', autocomplete: 'username', autocapitalize: 'none' })),
-    field('Mot de passe', h('input', { name: 'password', type: 'password', autocomplete: 'current-password' })),
+  openSheet(create ? 'Créer un compte' : 'Connexion', h('form', { onsubmit, novalidate: true },
+    field('Prénom', h('input', { name: 'name', autocomplete: 'username', maxlength: 40, value: session?.name })),
+    field('Mot de passe', h('input', { name: 'password', type: 'password', autocomplete: create ? 'new-password' : 'current-password' })),
+    create && h('p', { class: 'muted' }, '10 caractères au moins. Notez-le : il ne peut pas être récupéré.') || '',
+    create && field('Code d’invitation', h('input', { name: 'code', autocomplete: 'off', autocapitalize: 'characters', value: invitation })) || '',
+    create && h('p', { class: 'muted' }, 'Laissez vide pour le tout premier compte.') || '',
     error,
-    h('button', { class: 'btn primary', value: 'login' }, 'Se connecter'),
-    h('button', { class: 'btn', value: 'create' }, 'Créer un compte')));
+    h('button', { class: 'btn primary' }, create ? 'Créer mon compte' : 'Se connecter')),
+  h('button', { class: 'btn', style: { marginTop: '10px' }, onclick: () => signInSheet(!create) },
+    create ? 'J’ai déjà un compte' : 'Créer un compte'));
 }
 
 function signedIn(s) {
-  const local = state;
-  const hasLocal = Object.values(local.habits).some((x) => !x.deleted);
-  const move = hasLocal && confirm(`Ajouter les habitudes déjà saisies sur ce téléphone au compte ${s.email} ?\n\n« Annuler » les laisse de côté, sans les effacer.`);
-  setSession(s);
-  state = load(s.userId);
-  if (move) {
-    state = c.merge(state, local);
-    writeJson(dataKey(s.userId), state);
-    localStorage.removeItem(dataKey());
+  if (session?.userId !== s.userId) {
+    const local = session ? c.emptyState() : state;
+    const hasLocal = Object.values(local.habits).some((x) => !x.deleted);
+    const move = hasLocal && confirm(`Ajouter les habitudes déjà saisies sur ce téléphone au compte de ${s.name} ?\n\n« Annuler » les laisse de côté, sans les effacer.`);
+    setSession(s);
+    state = load(s.userId);
+    if (move) {
+      state = c.merge(state, local, { send: true });
+      writeJson(dataKey(s.userId), state);
+      localStorage.removeItem(dataKey());
+    }
   }
+  expired = false;
   syncStatus = 'Synchronisation…';
   sheet.close();
   syncNow();
@@ -451,33 +496,52 @@ function signedIn(s) {
 async function signOut() {
   const old = session;
   clearTimeout(syncTimer);
-  const synced = await syncNow();
+  await syncNow();
   if (session?.userId !== old.userId) return;
-  if (!synced && !confirm('Certaines saisies n’ont peut-être pas été envoyées. Elles resteront sur ce téléphone et repartiront à votre prochaine connexion. Se déconnecter ?')) return;
-  const last = session;
+  const kept = Object.keys(state.dirty).length > 0;
+  if (kept && !confirm('Certaines saisies n’ont pas été envoyées. Elles resteront sur ce téléphone et repartiront à votre prochaine connexion. Se déconnecter ?')) return;
   setSession(null);
-  if (synced) localStorage.removeItem(dataKey(old.userId));
+  if (!kept) localStorage.removeItem(dataKey(old.userId));
   state = load();
   syncStatus = '';
+  expired = false;
   render();
-  client?.signOut(last);
+  api('logout').catch(() => {});
 }
 
 // --- Partage et sauvegarde ---
 
-async function shareApp() {
-  const url = location.origin + location.pathname;
+const appUrl = () => location.origin + location.pathname;
+
+async function inviteSheet() {
+  let code;
+  try { ({ code } = await api('invite')); } catch (e) { return toast(e.message); }
+  const url = `${appUrl()}#invitation-${code}`;
+  openSheet('Inviter quelqu’un',
+    h('p', null, 'Cette personne pourra créer son compte et voir les habitudes que vous partagez. Le code sert une seule fois, pendant 7 jours.'),
+    h('p', { class: 'code' }, code),
+    h('ol', { class: 'muted' },
+      h('li', null, 'Elle ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil.'),
+      h('li', null, 'Elle ouvre l’app depuis la nouvelle icône.'),
+      h('li', null, 'Dans Compte > Créer un compte, elle entre le code.')),
+    h('button', {
+      class: 'btn primary',
+      onclick: () => shareLink(`Rejoins-moi sur Habitudes. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil. Dans l’app : Compte > Créer un compte, avec le code ${code}.`, url),
+    }, 'Envoyer l’invitation'));
+}
+
+async function shareLink(text, url) {
   try {
-    if (navigator.share) return await navigator.share({ title: 'Habitudes', text: 'Une app pour suivre tes habitudes. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil.', url });
-    await navigator.clipboard.writeText(url);
-    toast('Lien copié');
+    if (navigator.share) return await navigator.share({ title: 'Habitudes', text, url });
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    toast('Texte copié');
   } catch (e) {
-    if (e.name !== 'AbortError') toast(`Lien : ${url}`);
+    if (e.name !== 'AbortError') toast(url);
   }
 }
 
 async function exportData() {
-  const file = new File([JSON.stringify(state)], `habitudes-${c.dayKey()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify({ habits: state.habits, entries: state.entries })], `habitudes-${c.dayKey()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -517,8 +581,9 @@ document.addEventListener('visibilitychange', () => {
   syncNow();
 });
 addEventListener('online', syncNow);
+setInterval(() => { if (!document.hidden) syncNow(); }, 60000); // saisies des autres membres
 
-render();
+if (invitation && !session) { tab = 'account'; render(); signInSheet(true); } else render();
 syncNow();
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});

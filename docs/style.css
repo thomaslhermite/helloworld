@@ -116,3 +116,8 @@ select {
   padding-right: 34px; background: var(--card) no-repeat right 12px center / 12px
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='2'/%3E%3C/svg%3E");
 }
+.shared { margin: 10px 0 0; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
+.check { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
+.check input { width: 26px; height: 26px; min-height: 0; margin: 0; flex: none; padding: 0; appearance: auto; -webkit-appearance: auto; accent-color: var(--accent); }
+.code { font-size: 28px; font-weight: 700; letter-spacing: .08em; text-align: center; padding: 14px; background: var(--card); border-radius: 14px; user-select: all; -webkit-user-select: all; }
+ol.muted { padding-left: 22px; }
