@@ -31,10 +31,18 @@ Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ou
 2. Dans le réglage d'une habitude, cocher **Partager avec mon foyer**.
 
 Chacun fait ses propres saisies. Pour une habitude partagée, les membres voient les totaux par jour des autres.
-Les habitudes non partagées ne sont jamais envoyées aux autres membres.
+Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
+
+## Anecdotes
+
+Onglet **Anecdotes** : dicter ou écrire un moment, et choisir de le partager ou non.
+**Consulter la dernière semaine** montre une carte par anecdote : balayer à gauche la garde et vote pour elle,
+à droite la supprime. L'anecdote d'un autre membre est seulement masquée chez vous.
 
 ## À savoir
 
+- La dictée passe par la reconnaissance vocale du navigateur (Apple sur iPhone). Si elle est refusée,
+  le micro du clavier fait la même chose.
 - Le titulaire du compte Cloudflare peut techniquement consulter toute la base.
 - Un mot de passe oublié ne peut pas être récupéré dans l'app.
 - **Compte > Exporter** enregistre une copie de ses données.
@@ -47,6 +55,7 @@ Les habitudes non partagées ne sont jamais envoyées aux autres membres.
 |---|---|
 | `docs/core.js` | dates, objectifs, statistiques, fusion |
 | `docs/app.js`, `docs/sync.js` | interface, appels au serveur |
+| `docs/speech.js` | dictée |
 | `docs/sw.js` | hors ligne (y ajouter tout nouveau fichier) |
 | `src/worker.js` | comptes, base de données, partage |
 | `scripts/embed.mjs` | variante de déploiement, fichiers intégrés |

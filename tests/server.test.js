@@ -122,6 +122,34 @@ test('deux appareils d’une même personne convergent', async () => {
   }
 });
 
+test('anecdotes : partage, votes et suppression', async () => {
+  const a = device(lui), b = device(elle);
+  const secret = c.addAnecdote(a.state, 'texte secret', false);
+  const drole = c.addAnecdote(a.state, 'texte drôle', true);
+  await a.sync();
+  c.react(b.state, secret.id, { vote: true }); // même en devinant l'identifiant
+  assert.ok(!JSON.stringify(await b.sync()).includes('secret'));
+  assert.deepEqual(c.visibleAnecdotes(b.state).map((x) => [x.text, x.author]), [['texte drôle', 'Lui']]);
+
+  c.react(b.state, drole.id, { vote: true });
+  await b.sync(); await a.sync();
+  assert.equal(c.visibleAnecdotes(a.state).find((x) => x.id === drole.id).votes, 1);
+
+  c.react(b.state, drole.id, { vote: false, hidden: true });
+  await b.sync();
+  const reply = await a.sync();
+  assert.ok(!JSON.stringify(reply).includes('hidden'), 'masquer reste privé');
+  assert.equal(c.visibleAnecdotes(a.state).find((x) => x.id === drole.id).votes, 0);
+
+  const b2 = device(elle);
+  await b2.sync();
+  assert.deepEqual(c.visibleAnecdotes(b2.state), [], 'masquée aussi sur son autre appareil');
+
+  c.removeAnecdote(a.state, drole.id);
+  await a.sync(); await b.sync();
+  assert.deepEqual(b.state.shared.anecdotes, {});
+});
+
 test('essais de mot de passe limités', async () => {
   let last;
   for (let i = 0; i < 25; i++) last = await post('login', { name: 'Elle', password: `faux${i}` });

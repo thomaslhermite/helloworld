@@ -1,6 +1,6 @@
 // Hors ligne : réseau d'abord (3 s au plus), sinon la copie enregistrée.
-const CACHE = 'habitudes-v2';
-const FILES = ['./', 'style.css', 'app.js', 'core.js', 'sync.js', 'manifest.webmanifest',
+const CACHE = 'habitudes-v3';
+const FILES = ['./', 'style.css', 'app.js', 'core.js', 'sync.js', 'speech.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

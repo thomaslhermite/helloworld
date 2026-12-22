@@ -121,3 +121,32 @@ select {
 .check input { width: 26px; height: 26px; min-height: 0; margin: 0; flex: none; padding: 0; appearance: auto; -webkit-appearance: auto; accent-color: var(--accent); }
 .code { font-size: 28px; font-weight: 700; letter-spacing: .08em; text-align: center; padding: 14px; background: var(--card); border-radius: 14px; user-select: all; -webkit-user-select: all; }
 ol.muted { padding-left: 22px; }
+#tabs button { font-size: 14px; }
+#toast button { margin-left: 14px; min-height: 0; font-weight: 700; text-decoration: underline; }
+#toast.on { pointer-events: auto; }
+dialog #toast { bottom: auto; top: calc(env(safe-area-inset-top) + 14px); }
+
+textarea {
+  width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px; margin: 12px 0 8px; resize: vertical; display: block;
+}
+.mic.on { background: var(--danger); color: var(--bg); }
+.anecdotes { margin-top: 18px; }
+.story { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 6px; }
+.vote { min-width: 52px; font-size: 18px; color: var(--muted); }
+.vote[aria-pressed=true] { color: var(--c4); }
+
+.deck { overflow-x: clip; }
+.swipe {
+  position: relative; min-height: 260px; padding: 22px 18px; display: flex; flex-direction: column; justify-content: space-between;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; transition: transform .18s, opacity .18s;
+}
+.swipe.drag { transition: none; cursor: grabbing; }
+.swipe.gone { opacity: 0; }
+.swipe .story { font-size: 20px; margin: 26px 0 18px; }
+.swipe .sub { margin: 0; }
+.stamp { position: absolute; top: 14px; font-weight: 700; padding: 3px 10px; border-radius: 8px; border: 2px solid; background: var(--card); }
+.stamp.keep { right: 14px; color: var(--accent); opacity: var(--keep, 0); }
+.stamp.drop { left: 14px; color: var(--danger); opacity: var(--drop, 0); }
+.deck .pair .btn + .btn { margin-top: 0; }
+.note { margin-top: 12px; }

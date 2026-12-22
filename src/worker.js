@@ -1,7 +1,7 @@
 // Serveur : sert l'app (dossier docs/) et garde les données dans une base SQLite
 // (Durable Object). Une installation = un foyer : ses membres voient les habitudes partagées.
 import { DurableObject } from 'cloudflare:workers';
-import { normalize } from '../docs/core.js';
+import { KINDS, normalize } from '../docs/core.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
@@ -34,6 +34,14 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS entries (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         habit_id TEXT NOT NULL, day TEXT NOT NULL, value REAL NOT NULL, deleted INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS anecdotes (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS reactions (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        anecdote_id TEXT NOT NULL, vote INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
+      CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);
       CREATE INDEX IF NOT EXISTS habits_rev ON habits (user_id, rev);
       CREATE INDEX IF NOT EXISTS entries_rev ON entries (user_id, rev);
       CREATE INDEX IF NOT EXISTS entries_habit ON entries (habit_id, day);
@@ -147,7 +155,7 @@ export class Store extends DurableObject {
     const incoming = normalize(body);
     const cursor = Number(body.cursor) || 0;
     return this.ctx.storage.transactionSync(() => {
-      const lastRev = () => this.rows('SELECT MAX((SELECT COALESCE(MAX(rev), 0) FROM habits), (SELECT COALESCE(MAX(rev), 0) FROM entries)) AS rev')[0].rev;
+      const lastRev = () => Math.max(...KINDS.map((table) => this.rows(`SELECT COALESCE(MAX(rev), 0) AS rev FROM ${table}`)[0].rev));
       const rev = lastRev() + 1;
       const rejected = [];
       const mayWrite = (table, item) => {
@@ -165,11 +173,21 @@ export class Store extends DurableObject {
         this.sql.exec('INSERT OR REPLACE INTO entries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           e.id, user.id, rev, e.updatedAt, e.habitId, e.day, e.value, e.deleted ? 1 : 0, JSON.stringify(e));
       }
+      for (const a of Object.values(incoming.anecdotes)) {
+        if (!mayWrite('anecdotes', a)) continue;
+        this.sql.exec('INSERT OR REPLACE INTO anecdotes VALUES (?, ?, ?, ?, ?, ?, ?)',
+          a.id, user.id, rev, a.updatedAt, a.shared && !a.deleted ? 1 : 0, a.at, JSON.stringify(a));
+      }
+      for (const x of Object.values(incoming.reactions)) {
+        if (!mayWrite('reactions', x)) continue;
+        this.sql.exec('INSERT OR REPLACE INTO reactions VALUES (?, ?, ?, ?, ?, ?, ?)',
+          x.id, user.id, rev, x.updatedAt, x.anecdoteId, x.vote && !x.deleted ? 1 : 0, JSON.stringify(x));
+      }
       const mine = (table) => Object.fromEntries(
         this.rows(`SELECT id, data FROM ${table} WHERE user_id = ? AND rev > ?`, user.id, cursor).map((r) => [r.id, JSON.parse(r.data)]));
       const stamp = this.sharedStamp(user);
       return json({
-        cursor: lastRev(), rejected, habits: mine('habits'), entries: mine('entries'),
+        cursor: lastRev(), rejected, ...Object.fromEntries(KINDS.map((table) => [table, mine(table)])),
         shared: body.stamp === stamp ? null : this.sharedView(user, stamp),
       });
     });
@@ -178,12 +196,13 @@ export class Store extends DurableObject {
   // Change dès que ce que voit `user` du foyer a pu changer.
   sharedStamp(user) {
     const [r] = this.rows(`SELECT (SELECT COUNT(*) FROM users) AS n, (SELECT MAX(rev) FROM habits) AS h,
-      (SELECT MAX(rev) FROM entries WHERE user_id <> ?) AS e`, user.id);
-    return `${r.n}.${r.h ?? 0}.${r.e ?? 0}`;
+      (SELECT MAX(rev) FROM entries WHERE user_id <> ?) AS e, (SELECT MAX(rev) FROM anecdotes) AS a,
+      (SELECT MAX(rev) FROM reactions WHERE user_id <> ?) AS r`, user.id, user.id);
+    return [r.n, r.h, r.e, r.a, r.r].map((x) => x ?? 0).join('.');
   }
 
-  // Seule porte vers les données des autres : uniquement les habitudes partagées,
-  // et uniquement des totaux par jour.
+  // Seule porte vers les données des autres : les habitudes partagées, en totaux par jour,
+  // les anecdotes partagées, et les votes sur ce que `user` a le droit de lire.
   sharedView(user, stamp) {
     const members = this.rows('SELECT id, name FROM users WHERE id <> ? ORDER BY name', user.id);
     const habits = this.rows('SELECT user_id, data FROM habits WHERE visible = 1 AND user_id <> ?', user.id)
@@ -192,7 +211,12 @@ export class Store extends DurableObject {
       FROM entries e JOIN habits h ON h.id = e.habit_id
       WHERE h.visible = 1 AND e.deleted = 0 AND e.user_id <> ? AND e.day >= ?
       GROUP BY e.habit_id, e.user_id, e.day`, user.id, new Date(Date.now() - 400 * DAY).toISOString().slice(0, 10));
-    return { stamp, members, habits, totals };
+    const anecdotes = this.rows('SELECT user_id, data FROM anecdotes WHERE visible = 1 AND user_id <> ? ORDER BY at DESC LIMIT 500', user.id)
+      .map((r) => ({ ...JSON.parse(r.data), ownerId: r.user_id }));
+    const votes = this.rows(`SELECT DISTINCT r.anecdote_id AS anecdoteId, r.user_id AS userId
+      FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
+      WHERE r.vote = 1 AND r.user_id <> ? AND (a.visible = 1 OR a.user_id = ?)`, user.id, user.id);
+    return { stamp, members, habits, totals, anecdotes, votes };
   }
 }
 

@@ -1,5 +1,6 @@
 import * as c from './core.js';
 import { api } from './sync.js';
+import { dictation } from './speech.js';
 
 const $ = (id) => document.getElementById(id);
 const [main, tabs, sheet, toastBox] = ['main', 'tabs', 'sheet', 'toast'].map($);
@@ -22,13 +23,13 @@ function h(tag, props, ...children) {
   return el;
 }
 let toastTimer;
-function toast(text) {
+function toast(text, undo) {
   // Une feuille ouverte passe au-dessus de tout : le message doit être dedans pour être vu.
   (sheet.open ? sheet : document.body).append(toastBox);
-  toastBox.textContent = text;
+  toastBox.replaceChildren(text, ...(undo ? [h('button', { onclick: () => { toastBox.classList.remove('on'); undo(); } }, 'Annuler')] : []));
   toastBox.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastBox.classList.remove('on'), 3000);
+  toastTimer = setTimeout(() => toastBox.classList.remove('on'), undo ? 7000 : 3000);
 }
 
 // --- Stockage : un espace local, plus un espace par compte connecté ---
@@ -92,7 +93,7 @@ async function exchange(userId) {
       const sent = c.outgoing(state);
       const reply = await api('sync', { ...sent, cursor: state.cursor, stamp: state.shared.stamp });
       if (session?.userId !== userId) return false; // déconnexion pendant l'envoi
-      changed ||= !!reply.shared || Object.keys(reply.habits).length > 0 || Object.keys(reply.entries).length > 0;
+      changed ||= !!reply.shared || c.KINDS.some((kind) => Object.keys(reply[kind]).length > 0);
       rejected += reply.rejected.length;
       state = c.receive(state, sent, reply);
       writeJson(dataKey(userId), state);
@@ -135,7 +136,7 @@ const icon = (habit) => h('span', { class: 'emoji', 'aria-hidden': 'true' }, hab
 
 // --- Écrans ---
 
-const TABS = { today: 'Saisie', habits: 'Habitudes', account: 'Compte' };
+const TABS = { today: 'Saisie', habits: 'Habitudes', anecdotes: 'Anecdotes', account: 'Compte' };
 
 function render() {
   const focused = document.activeElement?.dataset?.key;
@@ -143,7 +144,7 @@ function render() {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
     onclick: () => { tab = id; viewedDay = null; render(); scrollTo(0, 0); },
   }, label)));
-  main.replaceChildren(...{ today: todayScreen, habits: habitsScreen, account: accountScreen }[tab]());
+  main.replaceChildren(...{ today: todayScreen, habits: habitsScreen, anecdotes: anecdotesScreen, account: accountScreen }[tab]());
   if (focused && !sheet.open) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -242,7 +243,7 @@ function accountScreen() {
       ...(session ? [
         h('p', { class: 'muted' }, state.shared.members.length
           ? `Avec vous : ${state.shared.members.map((m) => m.name).join(', ')}.` : 'Vous êtes la seule personne pour l’instant.',
-          ' Les membres voient les habitudes marquées « Partagée », et rien d’autre.'),
+          ' Les membres voient les habitudes et les anecdotes que vous partagez, et rien d’autre.'),
         h('button', { class: 'btn', onclick: inviteSheet }, 'Inviter quelqu’un'),
       ] : [
         h('p', { class: 'muted' }, 'Le lien ne contient aucune de vos données. Pour partager des habitudes, connectez-vous puis invitez la personne.'),
@@ -279,6 +280,7 @@ function connectionCard() {
 // --- Feuilles ---
 
 function openSheet(title, ...content) {
+  stopDictation?.();
   sheet.replaceChildren(
     h('div', { class: 'head' }, h('h2', { id: 'sheet-title' }, title),
       h('button', { class: 'link', onclick: () => sheet.close() }, 'Fermer')),
@@ -290,7 +292,8 @@ sheet.addEventListener('click', (e) => {
   const r = sheet.getBoundingClientRect();
   if (e.target === sheet && e.clientY && e.clientY < r.top) sheet.close();
 });
-sheet.addEventListener('close', () => { document.body.append(toastBox); render(); });
+sheet.addEventListener('close', () => {
+  stopDictation?.(); document.body.append(toastBox); render(); });
 
 const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
 const decimal = (n) => n == null ? '' : String(n).replace('.', ',');
@@ -445,6 +448,195 @@ function chart(habit, totals, today) {
       h('span', null, short(rows.at(-1).start)))];
 }
 
+// --- Anecdotes ---
+
+const draftKey = (userId = session?.userId) => `habitudes:brouillon:${userId ?? 'local'}`;
+let stopDictation = null;
+let shownAnecdotes = 30;
+const heart = (on) => h('span', { 'aria-hidden': 'true' }, on ? '♥' : '♡');
+
+function anecdotesScreen() {
+  const all = c.visibleAnecdotes(state);
+  const week = c.lastWeek(all, c.dayKey());
+  return [
+    h('h1', null, 'Anecdotes'),
+    h('button', { class: 'btn primary', 'data-key': 'tell', onclick: () => editAnecdote() }, 'Raconter une anecdote'),
+    h('button', { class: 'btn', 'data-key': 'week', disabled: !week.length, onclick: () => reviewWeek() },
+      `Consulter la dernière semaine (${week.length})`),
+    h('div', { class: 'anecdotes' }, ...all.slice(0, shownAnecdotes).map(anecdoteCard)),
+    !all.length && h('p', { class: 'muted empty' }, 'Dictez ou écrivez un petit moment à ne pas oublier. Vos anecdotes et celles que votre foyer partage apparaîtront ici.'),
+    all.length > shownAnecdotes && h('button', { class: 'btn', onclick: () => { shownAnecdotes += 30; render(); } }, 'Afficher plus'),
+  ].filter(Boolean);
+}
+
+const byline = (a) => `${a.mine ? 'Vous' : a.author} · ${relativeDay(a.day)}${a.mine && a.shared && session ? ' · partagée' : ''}`;
+
+function anecdoteCard(a) {
+  return h('article', { class: 'card' },
+    h('p', { class: 'story' }, a.text),
+    h('div', { class: 'row' },
+      h('span', { class: 'sub grow' }, byline(a)),
+      a.mine && h('button', { class: 'link', 'data-key': `story-${a.id}`, onclick: () => editAnecdote(a) }, 'Modifier'),
+      h('button', {
+        class: 'vote', 'aria-pressed': String(a.voted), 'data-key': `vote-${a.id}`,
+        'aria-label': `${a.voted ? 'Retirer mon vote' : 'Voter'}, ${a.votes} vote${a.votes > 1 ? 's' : ''}`,
+        onclick: () => { c.react(state, a.id, { vote: !a.voted }); save(); },
+      }, heart(a.voted), ` ${a.votes}`)));
+}
+
+function editAnecdote(a) {
+  const key = draftKey();
+  const text = h('textarea', { name: 'text', rows: 7, maxlength: c.MAX_ANECDOTE, 'aria-label': 'Texte de l’anecdote', placeholder: 'Aujourd’hui…' },
+    a ? a.text : readJson(key) ?? '');
+  const keepDraft = () => { // une fermeture par erreur ne perd pas ce qui a été dicté
+    if (a) return;
+    if (text.value.trim()) writeJson(key, text.value);
+    else localStorage.removeItem(key);
+  };
+  const status = h('p', { class: 'muted', role: 'status' }, 'Vous pouvez aussi écrire, ou utiliser le micro du clavier.');
+  const error = h('p', { class: 'error', role: 'alert' });
+  const mic = h('button', { type: 'button', class: 'btn mic' }, 'Dicter');
+  const recorder = dictation({
+    onText: (spoken) => { text.value = spoken.slice(0, c.MAX_ANECDOTE); text.scrollTop = text.scrollHeight; keepDraft(); },
+    onState: (on, message) => {
+      mic.textContent = on ? 'Arrêter la dictée' : 'Dicter';
+      mic.classList.toggle('on', on);
+      status.textContent = message;
+    },
+  });
+  mic.addEventListener('click', () => (recorder.active() ? recorder.stop() : recorder.start(text.value)));
+  text.addEventListener('input', () => { recorder.cancel(); keepDraft(); });
+  const mine = c.visibleAnecdotes(state).find((x) => x.mine);
+  const shared = a ? a.shared : !!mine?.shared; // reprend le dernier choix
+
+  openSheet(a ? 'Modifier l’anecdote' : 'Raconter une anecdote',
+    h('form', {
+      novalidate: true,
+      onsubmit: (e) => {
+        e.preventDefault();
+        recorder.cancel();
+        const value = text.value.trim();
+        if (!value) return void (error.textContent = 'Dictez ou écrivez d’abord votre anecdote.');
+        const share = session ? e.target.elements.shared.checked : shared && !!a;
+        if (a) c.put(state, 'anecdotes', { id: a.id, text: value, shared: share });
+        else c.addAnecdote(state, value, share);
+        if (!a) localStorage.removeItem(key);
+        save();
+        sheet.close();
+      },
+    },
+      recorder.supported ? mic : '',
+      text, status,
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', name: 'shared', checked: shared && !!session, disabled: !session }),
+        h('span', null, h('strong', null, 'Partager avec mon foyer'),
+          session ? '' : h('span', { class: 'sub' }, 'Il faut d’abord se connecter, dans l’onglet Compte.'))),
+      error,
+      h('button', { class: 'btn primary' }, 'Enregistrer')),
+    a ? h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => { const undo = discard(a); sheet.close(); toast('Anecdote supprimée', undo); } }, 'Supprimer') : '');
+  stopDictation = recorder.cancel;
+}
+
+// Supprime la mienne, ou masque chez moi celle d'un autre. Renvoie de quoi annuler.
+function discard(a) {
+  const { text, shared, voted } = a;
+  const mine = state.anecdotes[a.id];
+  if (a.mine) c.removeAnecdote(state, a.id);
+  else c.react(state, a.id, { vote: false, hidden: true });
+  save();
+  return () => {
+    if (mine) c.put(state, 'anecdotes', { id: a.id, text, shared, deleted: false });
+    else c.react(state, a.id, { vote: voted });
+    save();
+  };
+}
+
+// Une carte à la fois : à droite pour supprimer, à gauche pour garder et voter.
+function reviewWeek(everything = false) {
+  const find = (id) => c.visibleAnecdotes(state).find((a) => a.id === id);
+  const week = c.lastWeek(c.visibleAnecdotes(state), c.dayKey());
+  const queue = (everything ? week : week.filter((a) => !a.voted)).map((a) => a.id);
+  const deck = h('div', { class: 'deck' });
+  let index = 0;
+
+  function decide(a, keep) {
+    let undo;
+    if (keep) {
+      c.react(state, a.id, { vote: true });
+      save();
+      undo = () => { c.react(state, a.id, { vote: a.voted }); save(); };
+    } else undo = discard(a);
+    const at = index++;
+    show();
+    toast(keep ? 'Gardée, vote ajouté' : a.mine ? 'Anecdote supprimée' : 'Anecdote masquée', () => { undo(); index = at; show(); });
+  }
+
+  function show() {
+    while (index < queue.length && !find(queue[index])) index++; // supprimée entre-temps
+    const a = find(queue[index]);
+    if (!a) {
+      const left = c.lastWeek(c.visibleAnecdotes(state), c.dayKey()).length;
+      return deck.replaceChildren(h('div', { class: 'card empty' },
+        h('p', null, h('strong', null, 'Vous avez tout vu.')),
+        h('p', { class: 'muted' }, left ? 'Les anecdotes gardées restent dans la liste.' : 'Aucune anecdote sur les 7 derniers jours.'),
+        left ? h('button', { class: 'btn', onclick: () => reviewWeek(true) }, 'Revoir toute la semaine') : ''));
+    }
+    const drop = a.mine ? 'Supprimer' : 'Masquer';
+    const card = h('article', { class: 'card swipe', tabindex: 0 },
+      h('span', { class: 'stamp keep', 'aria-hidden': 'true' }, 'Garder ♥'),
+      h('span', { class: 'stamp drop', 'aria-hidden': 'true' }, drop),
+      h('p', { class: 'story' }, a.text),
+      h('p', { class: 'sub' }, `${byline(a)} · ${a.votes} vote${a.votes > 1 ? 's' : ''}`));
+    let done = false;
+    const go = (keep) => {
+      if (done) return;
+      done = true;
+      card.classList.add('gone');
+      card.style.transform = `translateX(${keep ? -120 : 120}%) rotate(${keep ? -10 : 10}deg)`;
+      setTimeout(() => { if (sheet.open && card.isConnected) decide(a, keep); }, 180);
+    };
+    swipe(card, go);
+    card.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') go(true); if (e.key === 'ArrowRight') go(false); });
+    deck.replaceChildren(
+      h('p', { class: 'muted' }, `${index + 1} sur ${queue.length}`),
+      card,
+      h('div', { class: 'pair' },
+        h('button', { class: 'btn primary', onclick: () => go(true) }, '← Garder ♥'),
+        h('button', { class: 'btn danger', onclick: () => go(false) }, `${drop} →`)),
+      a.mine ? '' : h('p', { class: 'muted note' }, `Masquer la retire de votre app ; ${a.author} la garde.`));
+  }
+
+  openSheet('Les 7 derniers jours', deck);
+  show();
+}
+
+function swipe(card, go) {
+  let startX = null, x = 0, startedAt = 0;
+  const move = (dx) => {
+    x = dx;
+    card.style.transform = dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : '';
+    card.style.setProperty('--keep', Math.min(1, Math.max(0, -dx / 90)));
+    card.style.setProperty('--drop', Math.min(1, Math.max(0, dx / 90)));
+  };
+  card.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button) return;
+    startX = e.clientX; startedAt = e.timeStamp;
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('drag');
+  });
+  card.addEventListener('pointermove', (e) => { if (startX != null) move(e.clientX - startX); });
+  const end = (e) => {
+    if (startX == null) return;
+    startX = null;
+    card.classList.remove('drag');
+    const fast = Math.abs(x) > 40 && Math.abs(x) / (e.timeStamp - startedAt) > 0.6;
+    if (e.type === 'pointerup' && (Math.abs(x) > 100 || fast)) go(x < 0);
+    else move(0);
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end); // l'iPhone a pris le geste pour un défilement
+}
+
 // --- Compte ---
 
 function signInSheet(create = false) {
@@ -477,8 +669,8 @@ function signInSheet(create = false) {
 function signedIn(s) {
   if (session?.userId !== s.userId) {
     const local = session ? c.emptyState() : state;
-    const hasLocal = Object.values(local.habits).some((x) => !x.deleted);
-    const move = hasLocal && confirm(`Ajouter les habitudes déjà saisies sur ce téléphone au compte de ${s.name} ?\n\n« Annuler » les laisse de côté, sans les effacer.`);
+    const hasLocal = c.KINDS.some((kind) => Object.values(local[kind]).some((x) => !x.deleted));
+    const move = hasLocal && confirm(`Ajouter les données déjà saisies sur ce téléphone au compte de ${s.name} ?\n\n« Annuler » les laisse de côté, sans les effacer.`);
     setSession(s);
     state = load(s.userId);
     if (move) {
@@ -502,6 +694,7 @@ async function signOut() {
   if (kept && !confirm('Certaines saisies n’ont pas été envoyées. Elles resteront sur ce téléphone et repartiront à votre prochaine connexion. Se déconnecter ?')) return;
   setSession(null);
   if (!kept) localStorage.removeItem(dataKey(old.userId));
+  localStorage.removeItem(draftKey(old.userId));
   state = load();
   syncStatus = '';
   expired = false;
@@ -541,7 +734,7 @@ async function shareLink(text, url) {
 }
 
 async function exportData() {
-  const file = new File([JSON.stringify({ habits: state.habits, entries: state.entries })], `habitudes-${c.dayKey()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(Object.fromEntries(c.KINDS.map((kind) => [kind, state[kind]])))], `habitudes-${c.dayKey()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -556,7 +749,7 @@ function importData() {
     let backup = null;
     try { backup = c.normalize(JSON.parse(await input.files[0].text())); } catch { /* signalé ci-dessous */ }
     input.remove();
-    if (!backup || !Object.keys(backup.habits).length) return toast('Ce fichier n’est pas une sauvegarde valide.');
+    if (!backup || !c.KINDS.some((kind) => Object.keys(backup[kind]).length)) return toast('Ce fichier n’est pas une sauvegarde valide.');
     state = c.restore(state, backup);
     save();
     toast('Sauvegarde restaurée');

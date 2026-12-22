@@ -2,11 +2,16 @@
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois' };
 export const COLOR_COUNT = 8;
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions'];
+export const MAX_ANECDOTE = 5000;
+// À augmenter quand KINDS change : l'app redemande alors tout au serveur, au lieu de
+// manquer ce qu'une ancienne version a reçu sans savoir le lire.
+const SCHEMA = 2;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [] });
-export const emptyState = () => ({ habits: {}, entries: {}, dirty: {}, cursor: 0, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [] });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, dirty: {}, cursor: 0, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -142,7 +147,7 @@ export function removeHabit(state, id) {
 // `send` : les éléments venus de `b` restent à envoyer au serveur.
 export function merge(a, b, { send = false } = {}) {
   const out = { ...a, dirty: { ...a.dirty } };
-  for (const kind of ['habits', 'entries']) {
+  for (const kind of KINDS) {
     out[kind] = { ...a[kind] };
     for (const [id, item] of Object.entries(b[kind])) {
       const mine = out[kind][id];
@@ -155,25 +160,68 @@ export function merge(a, b, { send = false } = {}) {
   return out;
 }
 
+// --- Anecdotes ---
+
+export const addAnecdote = (state, text, shared) =>
+  put(state, 'anecdotes', { id: newId(), text, shared, day: dayKey(), at: Date.now(), deleted: false });
+
+// Le texte est effacé pour de bon, y compris sur le serveur ; seule reste la trace de suppression.
+export function removeAnecdote(state, id) {
+  put(state, 'anecdotes', { id, deleted: true, text: '' });
+}
+
+const reactionsTo = (state, anecdoteId) =>
+  Object.values(state.reactions).filter((x) => !x.deleted && x.anecdoteId === anecdoteId);
+
+// Mon vote, ou mon choix de ne plus voir l'anecdote d'un autre membre.
+export function react(state, anecdoteId, { vote, hidden = false }) {
+  const mine = reactionsTo(state, anecdoteId);
+  if (!mine.length) put(state, 'reactions', { id: newId(), anecdoteId, vote, hidden, deleted: false });
+  // Deux appareils hors ligne ont pu créer chacun la leur : toutes sont mises d'accord.
+  for (const x of mine) if (x.vote !== vote || x.hidden !== hidden) put(state, 'reactions', { id: x.id, vote, hidden });
+}
+
+// Les miennes et celles que le foyer partage, de la plus récente à la plus ancienne.
+export function visibleAnecdotes(state) {
+  const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
+  return [
+    ...Object.values(state.anecdotes).filter((a) => !a.deleted).map((a) => ({ ...a, mine: true })),
+    ...Object.values(state.shared.anecdotes).map((a) => ({ ...a, mine: false, author: names.get(a.ownerId) ?? 'Le foyer' })),
+  ].map((a) => {
+    const reactions = reactionsTo(state, a.id);
+    const others = state.shared.votes.filter((v) => v.anecdoteId === a.id);
+    const voted = reactions.some((x) => x.vote);
+    return { ...a, voted, hidden: reactions.some((x) => x.hidden), votes: others.length + (voted ? 1 : 0) };
+  }).filter((a) => a.mine || !a.hidden).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+}
+
+export const lastWeek = (anecdotes, today) =>
+  anecdotes.filter((a) => a.day >= addDays(today, -6) && a.day <= addDays(today, 1));
+
 // --- Échanges avec le serveur ---
 
 export function outgoing(state, max = 500) {
-  const out = { habits: {}, entries: {} };
+  const out = Object.fromEntries(KINDS.map((kind) => [kind, {}]));
+  let size = 0;
   for (const id of Object.keys(state.dirty).slice(0, max)) {
-    if (state.habits[id]) out.habits[id] = state.habits[id];
-    else if (state.entries[id]) out.entries[id] = state.entries[id];
+    const kind = KINDS.find((k) => state[k][id]);
+    if (!kind) continue;
+    out[kind][id] = state[kind][id];
+    size += state[kind][id].text?.length ?? 0;
+    if (size > 300000) break; // les textes longs partent en plusieurs envois
   }
   return out;
 }
 
 export function receive(state, sent, reply) {
   const next = merge(state, normalize(reply));
-  for (const item of [...Object.values(sent.habits), ...Object.values(sent.entries)]) {
+  for (const item of KINDS.flatMap((kind) => Object.values(sent[kind]))) {
     if (next.dirty[item.id] === item.updatedAt) delete next.dirty[item.id]; // pas modifié depuis l'envoi
   }
   next.cursor = reply.cursor;
   if (reply.shared) {
-    next.shared = normalizeShared({ ...reply.shared, habits: Object.fromEntries(reply.shared.habits.map((h) => [h.id, h])) });
+    const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
+    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes) });
   }
   return next;
 }
@@ -201,7 +249,7 @@ export function memberTotals(state, habit) {
 export function restore(current, backup) {
   const now = Date.now();
   const bumped = emptyState();
-  for (const kind of ['habits', 'entries']) {
+  for (const kind of KINDS) {
     for (const [id, item] of Object.entries(backup[kind])) {
       if (item.deleted) continue;
       const mine = current[kind][id];
@@ -221,6 +269,9 @@ function normalizeShared(raw) {
   out.members = (raw.members ?? []).map((m) => ({ id: String(m.id), name: String(m.name) }));
   out.habits = normalize({ habits: raw.habits }).habits;
   for (const h of Object.values(out.habits)) h.ownerId = String(raw.habits[h.id]?.ownerId ?? '');
+  out.anecdotes = normalize({ anecdotes: raw.anecdotes }).anecdotes;
+  for (const a of Object.values(out.anecdotes)) a.ownerId = String(raw.anecdotes[a.id]?.ownerId ?? '');
+  out.votes = (raw.votes ?? []).map((v) => ({ anecdoteId: String(v.anecdoteId), userId: String(v.userId) }));
   out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
   return out;
 }
@@ -255,9 +306,23 @@ export function normalize(raw) {
       at: num(e.at) ? e.at : e.updatedAt, deleted: !!e.deleted, updatedAt: e.updatedAt,
     };
   }
-  for (const [id, at] of Object.entries(raw?.dirty ?? {})) if (num(at) && (out.habits[id] || out.entries[id])) out.dirty[id] = at;
-  if (num(raw?.cursor)) out.cursor = raw.cursor;
-  if (raw?.shared && typeof raw.shared === 'object') out.shared = normalizeShared(raw.shared);
+  for (const a of Object.values(raw?.anecdotes ?? {})) {
+    if (!a || typeof a.id !== 'string' || !num(a.updatedAt) || !isDay(a.day)) continue;
+    out.anecdotes[a.id] = {
+      id: a.id, text: String(a.text ?? '').slice(0, MAX_ANECDOTE), day: a.day, at: num(a.at) ? a.at : a.updatedAt,
+      shared: !!a.shared, deleted: !!a.deleted, updatedAt: a.updatedAt,
+    };
+  }
+  for (const x of Object.values(raw?.reactions ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt)) continue;
+    out.reactions[x.id] = {
+      id: x.id, anecdoteId: String(x.anecdoteId), vote: !!x.vote, hidden: !!x.hidden, deleted: !!x.deleted, updatedAt: x.updatedAt,
+    };
+  }
+  for (const [id, at] of Object.entries(raw?.dirty ?? {})) if (num(at) && KINDS.some((kind) => out[kind][id])) out.dirty[id] = at;
+  if (raw?.schema !== SCHEMA) return out; // enregistré par une ancienne version : tout redemander
+  if (num(raw.cursor)) out.cursor = raw.cursor;
+  if (raw.shared && typeof raw.shared === 'object') out.shared = normalizeShared(raw.shared);
   return out;
 }
 
