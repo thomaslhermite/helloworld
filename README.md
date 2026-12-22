@@ -18,6 +18,8 @@ Sans rien installer, depuis https://dash.cloudflare.com :
    demandent une invitation.
 
 La base de données est créée automatiquement. Ou, depuis un ordinateur : `npm install`, puis `npm run deploy`.
+Si l'envoi des fichiers est refusé (« Asset upload failed », par exemple derrière un proxy qui impose
+son jeton), `npm run deploy:embed` met à jour le même service avec les fichiers intégrés.
 
 ## Installer sur l'iPhone
 
@@ -47,3 +49,4 @@ Les habitudes non partagées ne sont jamais envoyées aux autres membres.
 | `docs/app.js`, `docs/sync.js` | interface, appels au serveur |
 | `docs/sw.js` | hors ligne (y ajouter tout nouveau fichier) |
 | `src/worker.js` | comptes, base de données, partage |
+| `scripts/embed.mjs` | variante de déploiement, fichiers intégrés |

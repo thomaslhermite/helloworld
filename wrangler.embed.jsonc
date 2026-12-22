@@ -1,0 +1,11 @@
+{
+  // Variante sans envoi séparé des fichiers : `npm run deploy:embed`.
+  // Même service et même base que wrangler.jsonc : garder les deux identiques.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "habitudes",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-01-01",
+  "build": { "command": "node scripts/embed.mjs" },
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }]
+}
