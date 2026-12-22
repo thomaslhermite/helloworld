@@ -24,6 +24,12 @@ async function release() {
   await wait(150);
 }
 
+// Sur iPhone, seule la première dictée d'une page renvoie du texte : il faut une page neuve
+// pour la suivante. `standalone` n'existe que dans Safari sur iPhone et iPad.
+let used = false;
+export const needsFreshPage = () => used && 'standalone' in navigator;
+export const micReleased = async () => { while (holding) await release(); };
+
 export function dictation({ onText, onState }) {
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
   let current = null; // la dictée voulue par la personne, qui peut demander plusieurs essais
@@ -33,9 +39,16 @@ export function dictation({ onText, onState }) {
     if (current !== session) return; // fermée pendant l'attente
 
     const rec = new Recognition();
+    used = true;
+    try { navigator.audioSession.type = 'play-and-record'; } catch { /* absent hors de Safari */ }
     const launched = Date.now();
     let error = '';
     let heard = false;
+    const log = [];
+    for (const type of ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'audioend', 'nomatch', 'result', 'error', 'end']) {
+      rec.addEventListener?.(type, (e) => { if (log.length < 12) log.push(`${type}${e.error ? `=${e.error}` : ''} ${Date.now() - launched}`); });
+    }
+    const detail = () => `Détail : ${log.join(', ') || 'aucun signal'}.`;
     let markEnded;
     const hold = { rec, ended: new Promise((r) => (markEnded = r)) };
     holding = hold;
@@ -50,7 +63,7 @@ export function dictation({ onText, onState }) {
       if (cut && attempt < 3 && Date.now() - launched < 1500) return void wait(400).then(() => listen(session, attempt + 1));
       current = null;
       onState(false, heard ? 'Dictée terminée. Relisez, puis enregistrez.'
-        : ERRORS[error] ?? `Aucun texte reçu${error ? ` (${error})` : ''}. Touchez Dicter pour réessayer. Sinon : ${KEYBOARD.toLowerCase()}`);
+        : ERRORS[error] ?? `Aucun texte reçu${error ? ` (${error})` : ''}. Touchez Dicter pour réessayer. Sinon : ${KEYBOARD.toLowerCase()} ${detail()}`);
     };
 
     rec.lang = 'fr-FR';
@@ -59,7 +72,7 @@ export function dictation({ onText, onState }) {
     rec.onstart = () => {
       clearTimeout(hint);
       say('Je vous écoute…');
-      hint = setTimeout(say, 8000, 'Je n’entends rien. Touchez Arrêter, puis Dicter pour réessayer.');
+      hint = setTimeout(() => say(`Je n’entends rien. Touchez Arrêter, puis Dicter pour réessayer. ${detail()}`), 8000);
     };
     rec.onresult = (e) => {
       if (current !== session) return;
