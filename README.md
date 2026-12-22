@@ -1,6 +1,6 @@
-# Habitudes
+# Notre app famille
 
-App web pour iPhone : compter (cafés, verres d'eau) et mesurer (minutes, km) ses habitudes.
+App web pour iPhone : habitudes à compter ou à mesurer, anecdotes et tâches de la famille.
 Elle s'installe sur l'écran d'accueil et fonctionne hors ligne. Le compte est facultatif : il sert
 à retrouver ses données ailleurs et à partager certaines habitudes avec son foyer.
 
@@ -11,7 +11,7 @@ L'app et les données sont hébergées sur votre compte Cloudflare.
 Sans rien installer, depuis https://dash.cloudflare.com :
 
 1. **Workers & Pages > Create**, puis importer un dépôt Git et choisir `helloworld`.
-2. Garder le nom **habitudes** (il doit être le même que dans `wrangler.jsonc`), la commande de
+2. Garder le nom technique **habitudes** : le changer créerait une nouvelle base, vide (il doit être le même que dans `wrangler.jsonc`), la commande de
    déploiement `npx wrangler deploy`, et choisir comme branche de production celle qui contient ce code.
 3. Déployer. L'app est à l'adresse `https://habitudes.<votre-sous-domaine>.workers.dev`.
 4. **Créer votre compte dans l'app tout de suite** : le premier compte est libre, les suivants
@@ -35,9 +35,14 @@ Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
 
 ## Anecdotes
 
-Onglet **Anecdotes** : dicter ou écrire un moment, et choisir de le partager ou non.
+Onglet **Anecdotes** : dicter ou écrire un moment, et choisir de le partager ou non (partagé par défaut).
 **Consulter la dernière semaine** montre une carte par anecdote : balayer à gauche la garde et vote pour elle,
 à droite la supprime. L'anecdote d'un autre membre est seulement masquée chez vous.
+
+## À faire
+
+Même principe : balayer à gauche conserve la tâche, à droite la supprime. Une tâche partagée (par défaut)
+est commune : chaque membre peut la modifier ou la supprimer pour tout le foyer.
 
 ## À savoir
 

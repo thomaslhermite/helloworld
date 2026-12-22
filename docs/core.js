@@ -2,16 +2,16 @@
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois' };
 export const COLOR_COUNT = 8;
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions'];
-export const MAX_ANECDOTE = 5000;
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos'];
+export const MAX_TEXT = 5000;
 // À augmenter quand KINDS change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 2;
+const SCHEMA = 3;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [] });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, dirty: {}, cursor: 0, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, dirty: {}, cursor: 0, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -198,6 +198,41 @@ export function visibleAnecdotes(state) {
 export const lastWeek = (anecdotes, today) =>
   anecdotes.filter((a) => a.day >= addDays(today, -6) && a.day <= addDays(today, 1));
 
+// --- Tâches : une tâche partagée est commune, chaque membre peut la modifier ou la supprimer ---
+
+export const addTodo = (state, text, shared) =>
+  put(state, 'todos', { id: newId(), text, shared, day: dayKey(), at: Date.now(), deleted: false });
+
+const newest = (a, b) => (!a || (b && b.updatedAt > a.updatedAt) ? b : a);
+
+export function editTodo(state, id, changes) {
+  const base = newest(state.todos[id], state.shared.todos[id]);
+  if (!base) return;
+  state.todos[id] = base;
+  put(state, 'todos', { id, ...changes });
+}
+
+// Supprime la tâche et renvoie de quoi annuler, même si la suppression est déjà partie au serveur.
+export function removeTodo(state, id) {
+  const before = newest(state.todos[id], state.shared.todos[id]);
+  if (!before) return () => {};
+  editTodo(state, id, { deleted: true, text: '' });
+  const { updatedAt } = state.todos[id];
+  return (current) => {
+    current.todos[id] = newest(current.todos[id], { ...before, updatedAt });
+    put(current, 'todos', { ...before, deleted: false });
+  };
+}
+
+export function visibleTodos(state) {
+  const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
+  return [...new Set([...Object.keys(state.todos), ...Object.keys(state.shared.todos)])]
+    .map((id) => newest(state.todos[id], state.shared.todos[id]))
+    .filter((t) => !t.deleted)
+    .map((t) => ({ ...t, mine: !t.ownerId, author: names.get(t.ownerId) ?? 'Le foyer' }))
+    .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+}
+
 // --- Échanges avec le serveur ---
 
 export function outgoing(state, max = 500) {
@@ -218,10 +253,13 @@ export function receive(state, sent, reply) {
   for (const item of KINDS.flatMap((kind) => Object.values(sent[kind]))) {
     if (next.dirty[item.id] === item.updatedAt) delete next.dirty[item.id]; // pas modifié depuis l'envoi
   }
+  // Les tâches d'un autre membre ne restent ici que le temps d'envoyer ma modification :
+  // ensuite, seule compte la version que le foyer partage.
+  for (const t of Object.values(next.todos)) if (t.ownerId && !next.dirty[t.id]) delete next.todos[t.id];
   next.cursor = reply.cursor;
   if (reply.shared) {
     const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
-    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes) });
+    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes), todos: byId(reply.shared.todos) });
   }
   return next;
 }
@@ -271,6 +309,8 @@ function normalizeShared(raw) {
   for (const h of Object.values(out.habits)) h.ownerId = String(raw.habits[h.id]?.ownerId ?? '');
   out.anecdotes = normalize({ anecdotes: raw.anecdotes }).anecdotes;
   for (const a of Object.values(out.anecdotes)) a.ownerId = String(raw.anecdotes[a.id]?.ownerId ?? '');
+  out.todos = normalize({ todos: raw.todos }).todos;
+  for (const t of Object.values(out.todos)) t.ownerId = String(raw.todos[t.id]?.ownerId ?? '');
   out.votes = (raw.votes ?? []).map((v) => ({ anecdoteId: String(v.anecdoteId), userId: String(v.userId) }));
   out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
   return out;
@@ -306,12 +346,15 @@ export function normalize(raw) {
       at: num(e.at) ? e.at : e.updatedAt, deleted: !!e.deleted, updatedAt: e.updatedAt,
     };
   }
-  for (const a of Object.values(raw?.anecdotes ?? {})) {
-    if (!a || typeof a.id !== 'string' || !num(a.updatedAt) || !isDay(a.day)) continue;
-    out.anecdotes[a.id] = {
-      id: a.id, text: String(a.text ?? '').slice(0, MAX_ANECDOTE), day: a.day, at: num(a.at) ? a.at : a.updatedAt,
-      shared: !!a.shared, deleted: !!a.deleted, updatedAt: a.updatedAt,
-    };
+  for (const kind of ['anecdotes', 'todos']) {
+    for (const a of Object.values(raw?.[kind] ?? {})) {
+      if (!a || typeof a.id !== 'string' || !num(a.updatedAt) || !isDay(a.day)) continue;
+      out[kind][a.id] = {
+        id: a.id, text: String(a.text ?? '').slice(0, MAX_TEXT), day: a.day, at: num(a.at) ? a.at : a.updatedAt,
+        shared: !!a.shared, deleted: !!a.deleted, updatedAt: a.updatedAt,
+        ...(kind === 'todos' && a.ownerId && { ownerId: String(a.ownerId) }), // tâche d'un autre membre
+      };
+    }
   }
   for (const x of Object.values(raw?.reactions ?? {})) {
     if (!x || typeof x.id !== 'string' || !num(x.updatedAt)) continue;

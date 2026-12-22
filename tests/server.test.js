@@ -150,6 +150,36 @@ test('anecdotes : partage, votes et suppression', async () => {
   assert.deepEqual(b.state.shared.anecdotes, {});
 });
 
+test('tâches : communes si partagées, privées sinon', async () => {
+  const a = device(lui), b = device(elle);
+  const texts = (d) => c.visibleTodos(d.state).map((t) => t.text).sort();
+  const pain = c.addTodo(a.state, 'pain', true);
+  const cadeau = c.addTodo(a.state, 'cadeau secret', false);
+  await a.sync();
+  assert.ok(!JSON.stringify(await b.sync()).includes('cadeau'));
+  assert.deepEqual(texts(b), ['pain']);
+
+  c.editTodo(b.state, pain.id, { text: 'pain complet', shared: false }); // ne peut pas la privatiser
+  assert.deepEqual(texts(b), ['pain complet'], 'visible avant même l’envoi');
+  await b.sync(); await a.sync();
+  assert.deepEqual(texts(a), ['cadeau secret', 'pain complet']);
+  assert.deepEqual([a.state.todos[pain.id].shared, a.state.todos[pain.id].ownerId], [true, undefined]);
+
+  const undo = c.removeTodo(b.state, pain.id);
+  await b.sync(); await a.sync();
+  assert.deepEqual([texts(a), texts(b)], [['cadeau secret'], []]);
+  undo(b.state); // annulé après l'envoi
+  await b.sync(); await a.sync();
+  assert.deepEqual([texts(a), texts(b)], [['cadeau secret', 'pain complet'], ['pain complet']]);
+
+  c.editTodo(a.state, pain.id, { shared: false });
+  await a.sync();
+  c.removeTodo(b.state, pain.id); // plus partagée : la demande est sans effet
+  c.put(b.state, 'todos', { ...cadeau, ownerId: lui.userId, text: 'piraté' });
+  await b.sync(); await a.sync();
+  assert.deepEqual([texts(a), texts(b)], [['cadeau secret', 'pain complet'], []]);
+});
+
 test('essais de mot de passe limités', async () => {
   let last;
   for (let i = 0; i < 25; i++) last = await post('login', { name: 'Elle', password: `faux${i}` });

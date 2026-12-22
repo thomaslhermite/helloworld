@@ -1,6 +1,6 @@
 {
-  "name": "Habitudes",
-  "short_name": "Habitudes",
+  "name": "Notre app famille",
+  "short_name": "App famille",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

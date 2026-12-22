@@ -121,7 +121,8 @@ select {
 .check input { width: 26px; height: 26px; min-height: 0; margin: 0; flex: none; padding: 0; appearance: auto; -webkit-appearance: auto; accent-color: var(--accent); }
 .code { font-size: 28px; font-weight: 700; letter-spacing: .08em; text-align: center; padding: 14px; background: var(--card); border-radius: 14px; user-select: all; -webkit-user-select: all; }
 ol.muted { padding-left: 22px; }
-#tabs button { font-size: 14px; }
+#tabs button { font-size: 13px; letter-spacing: -.01em; }
+@media (max-width: 350px) { #tabs button { font-size: 12px; } }
 #toast button { margin-left: 14px; min-height: 0; font-weight: 700; text-decoration: underline; }
 #toast.on { pointer-events: auto; }
 dialog #toast { bottom: auto; top: calc(env(safe-area-inset-top) + 14px); }

@@ -40,6 +40,10 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS reactions (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         anecdote_id TEXT NOT NULL, vote INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS todos (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS todos_rev ON todos (user_id, rev);
       CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
       CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);
       CREATE INDEX IF NOT EXISTS habits_rev ON habits (user_id, rev);
@@ -183,6 +187,20 @@ export class Store extends DurableObject {
         this.sql.exec('INSERT OR REPLACE INTO reactions VALUES (?, ?, ?, ?, ?, ?, ?)',
           x.id, user.id, rev, x.updatedAt, x.anecdoteId, x.vote && !x.deleted ? 1 : 0, JSON.stringify(x));
       }
+      for (const { ownerId, ...t } of Object.values(incoming.todos)) {
+        let author = user.id;
+        const [old] = this.rows('SELECT user_id, updated, data FROM todos WHERE id = ?', t.id);
+        if (ownerId ? !old : old && old.user_id !== user.id) { if (old) rejected.push(t.id); continue; }
+        if (old && old.user_id !== user.id) {
+          // Tâche d'un autre membre : modifiable tant qu'il la partage, sans changer de propriétaire.
+          if (!JSON.parse(old.data).shared) continue;
+          author = old.user_id;
+          t.shared = true;
+        }
+        if (old && t.updatedAt <= old.updated) continue;
+        this.sql.exec('INSERT OR REPLACE INTO todos VALUES (?, ?, ?, ?, ?, ?, ?)',
+          t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at, JSON.stringify(t));
+      }
       const mine = (table) => Object.fromEntries(
         this.rows(`SELECT id, data FROM ${table} WHERE user_id = ? AND rev > ?`, user.id, cursor).map((r) => [r.id, JSON.parse(r.data)]));
       const stamp = this.sharedStamp(user);
@@ -196,13 +214,13 @@ export class Store extends DurableObject {
   // Change dès que ce que voit `user` du foyer a pu changer.
   sharedStamp(user) {
     const [r] = this.rows(`SELECT (SELECT COUNT(*) FROM users) AS n, (SELECT MAX(rev) FROM habits) AS h,
-      (SELECT MAX(rev) FROM entries WHERE user_id <> ?) AS e, (SELECT MAX(rev) FROM anecdotes) AS a,
+      (SELECT MAX(rev) FROM entries WHERE user_id <> ?) AS e, (SELECT MAX(rev) FROM anecdotes) AS a, (SELECT MAX(rev) FROM todos) AS t,
       (SELECT MAX(rev) FROM reactions WHERE user_id <> ?) AS r`, user.id, user.id);
-    return [r.n, r.h, r.e, r.a, r.r].map((x) => x ?? 0).join('.');
+    return [r.n, r.h, r.e, r.a, r.t, r.r].map((x) => x ?? 0).join('.');
   }
 
   // Seule porte vers les données des autres : les habitudes partagées, en totaux par jour,
-  // les anecdotes partagées, et les votes sur ce que `user` a le droit de lire.
+  // les anecdotes et les tâches partagées, et les votes sur ce que `user` a le droit de lire.
   sharedView(user, stamp) {
     const members = this.rows('SELECT id, name FROM users WHERE id <> ? ORDER BY name', user.id);
     const habits = this.rows('SELECT user_id, data FROM habits WHERE visible = 1 AND user_id <> ?', user.id)
@@ -211,12 +229,12 @@ export class Store extends DurableObject {
       FROM entries e JOIN habits h ON h.id = e.habit_id
       WHERE h.visible = 1 AND e.deleted = 0 AND e.user_id <> ? AND e.day >= ?
       GROUP BY e.habit_id, e.user_id, e.day`, user.id, new Date(Date.now() - 400 * DAY).toISOString().slice(0, 10));
-    const anecdotes = this.rows('SELECT user_id, data FROM anecdotes WHERE visible = 1 AND user_id <> ? ORDER BY at DESC LIMIT 500', user.id)
+    const latest = (table) => this.rows(`SELECT user_id, data FROM ${table} WHERE visible = 1 AND user_id <> ? ORDER BY at DESC LIMIT 500`, user.id)
       .map((r) => ({ ...JSON.parse(r.data), ownerId: r.user_id }));
     const votes = this.rows(`SELECT DISTINCT r.anecdote_id AS anecdoteId, r.user_id AS userId
       FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
       WHERE r.vote = 1 AND r.user_id <> ? AND (a.visible = 1 OR a.user_id = ?)`, user.id, user.id);
-    return { stamp, members, habits, totals, anecdotes, votes };
+    return { stamp, members, habits, totals, anecdotes: latest('anecdotes'), todos: latest('todos'), votes };
   }
 }
 

@@ -136,7 +136,7 @@ const icon = (habit) => h('span', { class: 'emoji', 'aria-hidden': 'true' }, hab
 
 // --- Écrans ---
 
-const TABS = { today: 'Saisie', habits: 'Habitudes', anecdotes: 'Anecdotes', account: 'Compte' };
+const TABS = { today: 'Saisie', habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire', account: 'Compte' };
 
 function render() {
   const focused = document.activeElement?.dataset?.key;
@@ -144,7 +144,7 @@ function render() {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
     onclick: () => { tab = id; viewedDay = null; render(); scrollTo(0, 0); },
   }, label)));
-  main.replaceChildren(...{ today: todayScreen, habits: habitsScreen, anecdotes: anecdotesScreen, account: accountScreen }[tab]());
+  main.replaceChildren(...{ today: todayScreen, habits: habitsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
   if (focused && !sheet.open) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -243,11 +243,11 @@ function accountScreen() {
       ...(session ? [
         h('p', { class: 'muted' }, state.shared.members.length
           ? `Avec vous : ${state.shared.members.map((m) => m.name).join(', ')}.` : 'Vous êtes la seule personne pour l’instant.',
-          ' Les membres voient les habitudes et les anecdotes que vous partagez, et rien d’autre.'),
+          ' Les membres voient les habitudes, les anecdotes et les tâches que vous partagez, et rien d’autre.'),
         h('button', { class: 'btn', onclick: inviteSheet }, 'Inviter quelqu’un'),
       ] : [
         h('p', { class: 'muted' }, 'Le lien ne contient aucune de vos données. Pour partager des habitudes, connectez-vous puis invitez la personne.'),
-        h('button', { class: 'btn', onclick: () => shareLink('Une app pour suivre tes habitudes.', appUrl()) }, 'Envoyer le lien'),
+        h('button', { class: 'btn', onclick: () => shareLink('Une app pour les habitudes, les anecdotes et les tâches de la famille.', appUrl()) }, 'Envoyer le lien'),
       ])),
     h('div', { class: 'card' },
       h('strong', null, 'Sauvegarde'),
@@ -448,20 +448,56 @@ function chart(habit, totals, today) {
       h('span', null, short(rows.at(-1).start)))];
 }
 
-// --- Anecdotes ---
+// --- Anecdotes et tâches : même saisie, mêmes cartes à balayer ---
 
-const draftKey = (userId = session?.userId) => `habitudes:brouillon:${userId ?? 'local'}`;
+const NOTES = {
+  anecdotes: {
+    list: () => c.visibleAnecdotes(state),
+    add: c.addAnecdote,
+    edit: (id, changes) => c.put(state, 'anecdotes', { id, ...changes }),
+    title: 'Raconter une anecdote', editTitle: 'Modifier l’anecdote', placeholder: 'Aujourd’hui…',
+    label: 'Texte de l’anecdote', missing: 'Dictez ou écrivez d’abord votre anecdote.', rows: 7,
+    removed: 'Anecdote supprimée',
+  },
+  todos: {
+    list: () => c.visibleTodos(state),
+    add: c.addTodo,
+    edit: (id, changes) => c.editTodo(state, id, changes),
+    title: 'Ajouter une tâche', editTitle: 'Modifier la tâche', placeholder: 'Acheter du pain…',
+    label: 'Texte de la tâche', missing: 'Dictez ou écrivez d’abord votre tâche.', rows: 3,
+    removed: 'Tâche supprimée',
+  },
+};
+const draftKey = (kind, userId = session?.userId) =>
+  `habitudes:brouillon:${kind === 'todos' ? 'todos:' : ''}${userId ?? 'local'}`;
 let stopDictation = null;
 let shownAnecdotes = 30;
 const heart = (on) => h('span', { 'aria-hidden': 'true' }, on ? '♥' : '♡');
+
+function todosScreen() {
+  const all = c.visibleTodos(state);
+  return [
+    h('h1', null, 'À faire'),
+    h('button', { class: 'btn primary', 'data-key': 'todo-new', onclick: () => editNote('todos') }, 'Ajouter une tâche'),
+    h('button', { class: 'btn', 'data-key': 'todo-review', disabled: !all.length, onclick: () => review('todos') },
+      `Passer en revue (${all.length})`),
+    h('div', { class: 'anecdotes' }, ...all.map((t) => h('article', { class: 'card' },
+      h('p', { class: 'story' }, t.text),
+      h('div', { class: 'row' },
+        h('span', { class: 'sub grow' }, byline(t)),
+        h('button', { class: 'link', 'data-key': `todo-${t.id}`, 'aria-label': `Modifier : ${t.text}`, onclick: () => editNote('todos', t) }, 'Modifier'),
+        h('button', { class: 'icon', 'aria-label': `Supprimer : ${t.text}`, onclick: () => toast(NOTES.todos.removed, discard('todos', t)) }, '×'))))),
+    !all.length && h('p', { class: 'muted empty' }, 'Rien à faire. Les tâches partagées sont communes : chacun peut les modifier ou les supprimer pour tout le foyer.'),
+  ].filter(Boolean);
+}
 
 function anecdotesScreen() {
   const all = c.visibleAnecdotes(state);
   const week = c.lastWeek(all, c.dayKey());
   return [
     h('h1', null, 'Anecdotes'),
-    h('button', { class: 'btn primary', 'data-key': 'tell', onclick: () => editAnecdote() }, 'Raconter une anecdote'),
-    h('button', { class: 'btn', 'data-key': 'week', disabled: !week.length, onclick: () => reviewWeek() },
+    h('button', { class: 'btn primary', 'data-key': 'tell', onclick: () => editNote('anecdotes') }, 'Raconter une anecdote'),
+    h('button', { class: 'btn', 'data-key': 'week', disabled: !week.length, onclick: () => review('anecdotes') },
       `Consulter la dernière semaine (${week.length})`),
     h('div', { class: 'anecdotes' }, ...all.slice(0, shownAnecdotes).map(anecdoteCard)),
     !all.length && h('p', { class: 'muted empty' }, 'Dictez ou écrivez un petit moment à ne pas oublier. Vos anecdotes et celles que votre foyer partage apparaîtront ici.'),
@@ -476,7 +512,7 @@ function anecdoteCard(a) {
     h('p', { class: 'story' }, a.text),
     h('div', { class: 'row' },
       h('span', { class: 'sub grow' }, byline(a)),
-      a.mine && h('button', { class: 'link', 'data-key': `story-${a.id}`, onclick: () => editAnecdote(a) }, 'Modifier'),
+      a.mine && h('button', { class: 'link', 'data-key': `story-${a.id}`, onclick: () => editNote('anecdotes', a) }, 'Modifier'),
       h('button', {
         class: 'vote', 'aria-pressed': String(a.voted), 'data-key': `vote-${a.id}`,
         'aria-label': `${a.voted ? 'Retirer mon vote' : 'Voter'}, ${a.votes} vote${a.votes > 1 ? 's' : ''}`,
@@ -484,9 +520,10 @@ function anecdoteCard(a) {
       }, heart(a.voted), ` ${a.votes}`)));
 }
 
-function editAnecdote(a) {
-  const key = draftKey();
-  const text = h('textarea', { name: 'text', rows: 7, maxlength: c.MAX_ANECDOTE, 'aria-label': 'Texte de l’anecdote', placeholder: 'Aujourd’hui…' },
+function editNote(kind, a) {
+  const words = NOTES[kind];
+  const key = draftKey(kind);
+  const text = h('textarea', { name: 'text', rows: words.rows, maxlength: c.MAX_TEXT, 'aria-label': words.label, placeholder: words.placeholder },
     a ? a.text : readJson(key) ?? '');
   const keepDraft = () => { // une fermeture par erreur ne perd pas ce qui a été dicté
     if (a) return;
@@ -497,7 +534,7 @@ function editAnecdote(a) {
   const error = h('p', { class: 'error', role: 'alert' });
   const mic = h('button', { type: 'button', class: 'btn mic' }, 'Dicter');
   const recorder = dictation({
-    onText: (spoken) => { text.value = spoken.slice(0, c.MAX_ANECDOTE); text.scrollTop = text.scrollHeight; keepDraft(); },
+    onText: (spoken) => { text.value = spoken.slice(0, c.MAX_TEXT); text.scrollTop = text.scrollHeight; keepDraft(); },
     onState: (on, message) => {
       mic.textContent = on ? 'Arrêter la dictée' : 'Dicter';
       mic.classList.toggle('on', on);
@@ -506,20 +543,23 @@ function editAnecdote(a) {
   });
   mic.addEventListener('click', () => (recorder.active() ? recorder.stop() : recorder.start(text.value)));
   text.addEventListener('input', () => { recorder.cancel(); keepDraft(); });
-  const mine = c.visibleAnecdotes(state).find((x) => x.mine);
-  const shared = a ? a.shared : !!mine?.shared; // reprend le dernier choix
+  const shared = a ? a.shared : !!session; // partagé par défaut ; sans compte, rien ne l'est
+  const others = state.shared.members.map((m) => m.name).join(', ');
+  const hint = !session ? 'Il faut d’abord se connecter, dans l’onglet Compte.'
+    : a?.ownerId ? `Seul ${a.author} peut changer ce réglage.`
+      : `Visible par ${others || 'les personnes que vous inviterez'}. Décochez pour garder pour vous.`;
 
-  openSheet(a ? 'Modifier l’anecdote' : 'Raconter une anecdote',
+  openSheet(a ? words.editTitle : words.title,
     h('form', {
       novalidate: true,
       onsubmit: (e) => {
         e.preventDefault();
         recorder.cancel();
         const value = text.value.trim();
-        if (!value) return void (error.textContent = 'Dictez ou écrivez d’abord votre anecdote.');
-        const share = session ? e.target.elements.shared.checked : shared && !!a;
-        if (a) c.put(state, 'anecdotes', { id: a.id, text: value, shared: share });
-        else c.addAnecdote(state, value, share);
+        if (!value) return void (error.textContent = words.missing);
+        const share = session ? e.target.elements.shared.checked : shared;
+        if (a) words.edit(a.id, { text: value, shared: share });
+        else words.add(state, value, share);
         if (!a) localStorage.removeItem(key);
         save();
         sheet.close();
@@ -528,17 +568,21 @@ function editAnecdote(a) {
       recorder.supported ? mic : '',
       text, status,
       h('label', { class: 'check' },
-        h('input', { type: 'checkbox', name: 'shared', checked: shared && !!session, disabled: !session }),
-        h('span', null, h('strong', null, 'Partager avec mon foyer'),
-          session ? '' : h('span', { class: 'sub' }, 'Il faut d’abord se connecter, dans l’onglet Compte.'))),
+        h('input', { type: 'checkbox', name: 'shared', checked: shared && !!session, disabled: !session || !!a?.ownerId }),
+        h('span', null, h('strong', null, 'Partager avec mon foyer'), h('span', { class: 'sub' }, hint))),
       error,
       h('button', { class: 'btn primary' }, 'Enregistrer')),
-    a ? h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => { const undo = discard(a); sheet.close(); toast('Anecdote supprimée', undo); } }, 'Supprimer') : '');
+    a ? h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => { const undo = discard(kind, a); sheet.close(); toast(words.removed, undo); } }, 'Supprimer') : '');
   stopDictation = recorder.cancel;
 }
 
-// Supprime la mienne, ou masque chez moi celle d'un autre. Renvoie de quoi annuler.
-function discard(a) {
+// Supprime une tâche ou mon anecdote, ou masque chez moi l'anecdote d'un autre. Renvoie de quoi annuler.
+function discard(kind, a) {
+  if (kind === 'todos') {
+    const undo = c.removeTodo(state, a.id);
+    save();
+    return () => { undo(state); save(); };
+  }
   const { text, shared, voted } = a;
   const mine = state.anecdotes[a.id];
   if (a.mine) c.removeAnecdote(state, a.id);
@@ -551,42 +595,47 @@ function discard(a) {
   };
 }
 
-// Une carte à la fois : à droite pour supprimer, à gauche pour garder et voter.
-function reviewWeek(everything = false) {
-  const find = (id) => c.visibleAnecdotes(state).find((a) => a.id === id);
-  const week = c.lastWeek(c.visibleAnecdotes(state), c.dayKey());
-  const queue = (everything ? week : week.filter((a) => !a.voted)).map((a) => a.id);
+// Une carte à la fois : à droite pour supprimer, à gauche pour garder (et voter pour une anecdote).
+function review(kind, everything = false) {
+  const todos = kind === 'todos';
+  const current = () => (todos ? c.visibleTodos(state) : c.lastWeek(c.visibleAnecdotes(state), c.dayKey()));
+  const find = (id) => NOTES[kind].list().find((a) => a.id === id);
+  const queue = current().filter((a) => todos || everything || !a.voted).map((a) => a.id);
   const deck = h('div', { class: 'deck' });
   let index = 0;
 
   function decide(a, keep) {
-    let undo;
-    if (keep) {
+    let undo = () => {};
+    if (keep && !todos) {
       c.react(state, a.id, { vote: true });
       save();
       undo = () => { c.react(state, a.id, { vote: a.voted }); save(); };
-    } else undo = discard(a);
+    } else if (!keep) undo = discard(kind, a);
     const at = index++;
     show();
-    toast(keep ? 'Gardée, vote ajouté' : a.mine ? 'Anecdote supprimée' : 'Anecdote masquée', () => { undo(); index = at; show(); });
+    toast(keep ? (todos ? 'Tâche conservée' : 'Gardée, vote ajouté') : todos || a.mine ? NOTES[kind].removed : 'Anecdote masquée', () => { undo(); index = at; show(); });
   }
 
   function show() {
     while (index < queue.length && !find(queue[index])) index++; // supprimée entre-temps
     const a = find(queue[index]);
     if (!a) {
-      const left = c.lastWeek(c.visibleAnecdotes(state), c.dayKey()).length;
+      const left = current().length;
       return deck.replaceChildren(h('div', { class: 'card empty' },
         h('p', null, h('strong', null, 'Vous avez tout vu.')),
-        h('p', { class: 'muted' }, left ? 'Les anecdotes gardées restent dans la liste.' : 'Aucune anecdote sur les 7 derniers jours.'),
-        left ? h('button', { class: 'btn', onclick: () => reviewWeek(true) }, 'Revoir toute la semaine') : ''));
+        h('p', { class: 'muted' }, todos ? (left ? `Tâches restantes : ${left}.` : 'Il ne reste rien à faire.')
+          : left ? 'Les anecdotes gardées restent dans la liste.' : 'Aucune anecdote sur les 7 derniers jours.'),
+        left ? h('button', { class: 'btn', onclick: () => review(kind, true) }, todos ? 'Recommencer' : 'Revoir toute la semaine') : ''));
     }
-    const drop = a.mine ? 'Supprimer' : 'Masquer';
+    const drop = todos || a.mine ? 'Supprimer' : 'Masquer';
+    const keepText = todos ? 'Conserver' : 'Garder ♥';
+    const note = todos ? (a.shared && session ? 'Tâche commune : la supprimer la retire pour tout le foyer.' : '')
+      : a.mine ? '' : `Masquer la retire de votre app ; ${a.author} la garde.`;
     const card = h('article', { class: 'card swipe', tabindex: 0 },
-      h('span', { class: 'stamp keep', 'aria-hidden': 'true' }, 'Garder ♥'),
+      h('span', { class: 'stamp keep', 'aria-hidden': 'true' }, keepText),
       h('span', { class: 'stamp drop', 'aria-hidden': 'true' }, drop),
       h('p', { class: 'story' }, a.text),
-      h('p', { class: 'sub' }, `${byline(a)} · ${a.votes} vote${a.votes > 1 ? 's' : ''}`));
+      h('p', { class: 'sub' }, byline(a) + (todos ? '' : ` · ${a.votes} vote${a.votes > 1 ? 's' : ''}`)));
     let done = false;
     const go = (keep) => {
       if (done) return;
@@ -601,12 +650,12 @@ function reviewWeek(everything = false) {
       h('p', { class: 'muted' }, `${index + 1} sur ${queue.length}`),
       card,
       h('div', { class: 'pair' },
-        h('button', { class: 'btn primary', onclick: () => go(true) }, '← Garder ♥'),
+        h('button', { class: 'btn primary', onclick: () => go(true) }, `← ${keepText}`),
         h('button', { class: 'btn danger', onclick: () => go(false) }, `${drop} →`)),
-      a.mine ? '' : h('p', { class: 'muted note' }, `Masquer la retire de votre app ; ${a.author} la garde.`));
+      note && h('p', { class: 'muted note' }, note));
   }
 
-  openSheet('Les 7 derniers jours', deck);
+  openSheet(todos ? 'À faire' : 'Les 7 derniers jours', deck);
   show();
 }
 
@@ -694,7 +743,7 @@ async function signOut() {
   if (kept && !confirm('Certaines saisies n’ont pas été envoyées. Elles resteront sur ce téléphone et repartiront à votre prochaine connexion. Se déconnecter ?')) return;
   setSession(null);
   if (!kept) localStorage.removeItem(dataKey(old.userId));
-  localStorage.removeItem(draftKey(old.userId));
+  for (const kind of Object.keys(NOTES)) localStorage.removeItem(draftKey(kind, old.userId));
   state = load();
   syncStatus = '';
   expired = false;
@@ -719,13 +768,13 @@ async function inviteSheet() {
       h('li', null, 'Dans Compte > Créer un compte, elle entre le code.')),
     h('button', {
       class: 'btn primary',
-      onclick: () => shareLink(`Rejoins-moi sur Habitudes. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil. Dans l’app : Compte > Créer un compte, avec le code ${code}.`, url),
+      onclick: () => shareLink(`Rejoins-moi sur Notre app famille. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil. Dans l’app : Compte > Créer un compte, avec le code ${code}.`, url),
     }, 'Envoyer l’invitation'));
 }
 
 async function shareLink(text, url) {
   try {
-    if (navigator.share) return await navigator.share({ title: 'Habitudes', text, url });
+    if (navigator.share) return await navigator.share({ title: 'Notre app famille', text, url });
     await navigator.clipboard.writeText(`${text} ${url}`);
     toast('Texte copié');
   } catch (e) {
@@ -734,7 +783,7 @@ async function shareLink(text, url) {
 }
 
 async function exportData() {
-  const file = new File([JSON.stringify(Object.fromEntries(c.KINDS.map((kind) => [kind, state[kind]])))], `habitudes-${c.dayKey()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(Object.fromEntries(c.KINDS.map((kind) => [kind, state[kind]])))], `app-famille-${c.dayKey()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
   }
