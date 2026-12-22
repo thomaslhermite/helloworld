@@ -1,6 +1,6 @@
 import * as c from './core.js';
 import { api } from './sync.js';
-import { dictation, micReleased, needsFreshPage } from './speech.js';
+import { dictation, keyboardMic } from './speech.js';
 
 const $ = (id) => document.getElementById(id);
 const [main, tabs, sheet, toastBox] = ['main', 'tabs', 'sheet', 'toast'].map($);
@@ -281,6 +281,7 @@ function connectionCard() {
 
 function openSheet(title, ...content) {
   stopDictation?.();
+  sheet.classList.remove('typing');
   sheet.replaceChildren(
     h('div', { class: 'head' }, h('h2', { id: 'sheet-title' }, title),
       h('button', { class: 'link', onclick: () => sheet.close() }, 'Fermer')),
@@ -293,7 +294,7 @@ sheet.addEventListener('click', (e) => {
   if (e.target === sheet && e.clientY && e.clientY < r.top) sheet.close();
 });
 sheet.addEventListener('close', () => {
-  stopDictation?.(); document.body.append(toastBox); render(); renewPage(); });
+  stopDictation?.(); document.body.append(toastBox); render(); });
 
 const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
 const decimal = (n) => n == null ? '' : String(n).replace('.', ',');
@@ -520,39 +521,18 @@ function anecdoteCard(a) {
       }, heart(a.voted), ` ${a.votes}`)));
 }
 
-// Page neuve après une dictée (voir speech.js), en revenant au même endroit.
-const RESUME = 'habitudes:reprise';
-function reloadTo(place) {
-  try { sessionStorage.setItem(RESUME, JSON.stringify({ tab, ...place })); } catch { /* on rouvrira l'accueil */ }
-  location.reload();
-}
-async function renewPage() {
-  if (!needsFreshPage()) return;
-  await micReleased();
-  if (!sheet.open) reloadTo({});
-}
-function resume() {
-  let place = null;
-  try { place = JSON.parse(sessionStorage.getItem(RESUME)); sessionStorage.removeItem(RESUME); } catch { /* rien à reprendre */ }
-  if (!place || !Object.hasOwn(TABS, place.tab)) return;
-  tab = place.tab;
-  render();
-  if (!Object.hasOwn(NOTES, place.kind)) return;
-  const note = place.id ? NOTES[place.kind].list().find((x) => x.id === place.id) : undefined;
-  editNote(place.kind, note, place);
-}
-
-function editNote(kind, a, resumed) {
+function editNote(kind, a) {
   const words = NOTES[kind];
   const key = draftKey(kind);
-  const text = h('textarea', { name: 'text', rows: words.rows, maxlength: c.MAX_TEXT, 'aria-label': words.label, placeholder: words.placeholder },
-    resumed?.text ?? (a ? a.text : readJson(key) ?? ''));
+  const text = h('textarea', { name: 'text', rows: keyboardMic ? Math.min(4, words.rows) : words.rows, maxlength: c.MAX_TEXT, 'aria-label': words.label, placeholder: words.placeholder },
+    a ? a.text : readJson(key) ?? '');
   const keepDraft = () => { // une fermeture par erreur ne perd pas ce qui a été dicté
     if (a) return;
     if (text.value.trim()) writeJson(key, text.value);
     else localStorage.removeItem(key);
   };
-  const status = h('p', { class: 'muted', role: 'status' }, resumed ? 'Le micro est prêt : touchez Dicter pour continuer.' : 'Vous pouvez aussi écrire, ou utiliser le micro du clavier.');
+  const status = h('p', { class: 'muted', role: 'status' }, keyboardMic ? 'Pour dicter, touchez le micro en bas du clavier. Vous pouvez aussi écrire.'
+    : 'Vous pouvez aussi écrire, ou utiliser le micro du clavier.');
   const error = h('p', { class: 'error', role: 'alert' });
   const mic = h('button', { type: 'button', class: 'btn mic' }, 'Dicter');
   const recorder = dictation({
@@ -563,16 +543,9 @@ function editNote(kind, a, resumed) {
       status.textContent = message;
     },
   });
-  mic.addEventListener('click', async (e) => {
-    if (recorder.active()) return recorder.stop();
-    if (!needsFreshPage()) return recorder.start(text.value);
-    mic.disabled = true;
-    status.textContent = 'Préparation du micro…';
-    await micReleased();
-    reloadTo({ kind, id: a?.id, text: text.value, shared: e.target.closest('form').elements.shared.checked });
-  });
+  mic.addEventListener('click', () => (recorder.active() ? recorder.stop() : recorder.start(text.value)));
   text.addEventListener('input', () => { recorder.cancel(); keepDraft(); });
-  const shared = session && resumed ? resumed.shared : a ? a.shared : !!session; // partagé par défaut ; sans compte, rien ne l'est
+  const shared = a ? a.shared : !!session; // partagé par défaut ; sans compte, rien ne l'est
   const others = state.shared.members.map((m) => m.name).join(', ');
   const hint = !session ? 'Il faut d’abord se connecter, dans l’onglet Compte.'
     : a?.ownerId ? `Seul ${a.author} peut changer ce réglage.`
@@ -594,8 +567,7 @@ function editNote(kind, a, resumed) {
         sheet.close();
       },
     },
-      recorder.supported ? mic : '',
-      text, status,
+      ...(keyboardMic ? [status, text] : [recorder.supported ? mic : '', text, status]),
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', name: 'shared', checked: shared && !!session, disabled: !session || !!a?.ownerId }),
         h('span', null, h('strong', null, 'Partager avec mon foyer'), h('span', { class: 'sub' }, hint))),
@@ -603,6 +575,11 @@ function editNote(kind, a, resumed) {
       h('button', { class: 'btn primary' }, 'Enregistrer')),
     a ? h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => { const undo = discard(kind, a); sheet.close(); toast(words.removed, undo); } }, 'Supprimer') : '');
   stopDictation = recorder.cancel;
+  if (keyboardMic) { // le clavier s'ouvre tout de suite, et la feuille reste au-dessus de lui
+    sheet.classList.add('typing');
+    text.focus();
+    text.setSelectionRange(text.value.length, text.value.length);
+  }
 }
 
 // Supprime une tâche ou mon anecdote, ou masque chez moi l'anecdote d'un autre. Renvoie de quoi annuler.
@@ -854,7 +831,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('online', syncNow);
 setInterval(() => { if (!document.hidden) syncNow(); }, 60000); // saisies des autres membres
 
-if (invitation && !session) { tab = 'account'; render(); signInSheet(true); } else { render(); resume(); }
+if (invitation && !session) { tab = 'account'; render(); signInSheet(true); } else render();
 syncNow();
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});

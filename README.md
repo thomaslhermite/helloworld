@@ -46,8 +46,8 @@ est commune : chaque membre peut la modifier ou la supprimer pour tout le foyer.
 
 ## À savoir
 
-- La dictée passe par la reconnaissance vocale du navigateur (Apple sur iPhone). Si elle est refusée,
-  le micro du clavier fait la même chose.
+- Sur iPhone, la dictée utilise le micro du clavier : celle de Safari ne marche qu'une fois par ouverture
+  de l'app. Sur un autre appareil, un bouton **Dicter** utilise la reconnaissance vocale du navigateur.
 - Le titulaire du compte Cloudflare peut techniquement consulter toute la base.
 - Un mot de passe oublié ne peut pas être récupéré dans l'app.
 - **Compte > Exporter** enregistre une copie de ses données.

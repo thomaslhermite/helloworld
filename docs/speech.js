@@ -1,7 +1,10 @@
-// Dictée par la reconnaissance vocale du navigateur (sur iPhone, celle d'Apple).
-// Elle peut manquer ou être refusée dans une app installée : le micro du clavier reste alors utilisable.
+// Dictée par la reconnaissance vocale du navigateur.
+// Pas sur iPhone ni iPad : après une première dictée, Safari fournit un micro muet (audiostart, puis
+// jamais soundstart), même après rechargement de la page. On y utilise le micro du clavier.
+// `standalone` n'existe que dans Safari sur iPhone et iPad.
+export const keyboardMic = 'standalone' in navigator;
 
-const KEYBOARD = 'Touchez le texte, puis le micro du clavier de l’iPhone.';
+const KEYBOARD = 'Touchez le texte, puis le micro du clavier.';
 const ERRORS = {
   'not-allowed': `Le micro n’est pas autorisé ici. ${KEYBOARD}`,
   'service-not-allowed': `La dictée n’est pas disponible ici. ${KEYBOARD}`,
@@ -24,12 +27,6 @@ async function release() {
   await wait(150);
 }
 
-// Sur iPhone, seule la première dictée d'une page renvoie du texte : il faut une page neuve
-// pour la suivante. `standalone` n'existe que dans Safari sur iPhone et iPad.
-let used = false;
-export const needsFreshPage = () => used && 'standalone' in navigator;
-export const micReleased = async () => { while (holding) await release(); };
-
 export function dictation({ onText, onState }) {
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
   let current = null; // la dictée voulue par la personne, qui peut demander plusieurs essais
@@ -39,21 +36,14 @@ export function dictation({ onText, onState }) {
     if (current !== session) return; // fermée pendant l'attente
 
     const rec = new Recognition();
-    used = true;
-    try { navigator.audioSession.type = 'play-and-record'; } catch { /* absent hors de Safari */ }
     const launched = Date.now();
     let error = '';
     let heard = false;
-    const log = [];
-    for (const type of ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'audioend', 'nomatch', 'result', 'error', 'end']) {
-      rec.addEventListener?.(type, (e) => { if (log.length < 12) log.push(`${type}${e.error ? `=${e.error}` : ''} ${Date.now() - launched}`); });
-    }
-    const detail = () => `Détail : ${log.join(', ') || 'aucun signal'}.`;
     let markEnded;
     const hold = { rec, ended: new Promise((r) => (markEnded = r)) };
     holding = hold;
     const say = (message) => { if (current === session) onState(true, message); };
-    let hint = setTimeout(say, 4000, `Autorisez le micro si l’iPhone le demande. Sinon : ${KEYBOARD.toLowerCase()}`);
+    let hint = setTimeout(say, 4000, `Autorisez le micro si on vous le demande. Sinon : ${KEYBOARD.toLowerCase()}`);
 
     session.finish = () => {
       clearTimeout(hint);
@@ -63,7 +53,7 @@ export function dictation({ onText, onState }) {
       if (cut && attempt < 3 && Date.now() - launched < 1500) return void wait(400).then(() => listen(session, attempt + 1));
       current = null;
       onState(false, heard ? 'Dictée terminée. Relisez, puis enregistrez.'
-        : ERRORS[error] ?? `Aucun texte reçu${error ? ` (${error})` : ''}. Touchez Dicter pour réessayer. Sinon : ${KEYBOARD.toLowerCase()} ${detail()}`);
+        : ERRORS[error] ?? `Aucun texte reçu${error ? ` (${error})` : ''}. Touchez Dicter pour réessayer. Sinon : ${KEYBOARD.toLowerCase()}`);
     };
 
     rec.lang = 'fr-FR';
@@ -72,7 +62,7 @@ export function dictation({ onText, onState }) {
     rec.onstart = () => {
       clearTimeout(hint);
       say('Je vous écoute…');
-      hint = setTimeout(() => say(`Je n’entends rien. Touchez Arrêter, puis Dicter pour réessayer. ${detail()}`), 8000);
+      hint = setTimeout(say, 8000, 'Je n’entends rien. Touchez Arrêter, puis Dicter pour réessayer.');
     };
     rec.onresult = (e) => {
       if (current !== session) return;
@@ -94,7 +84,7 @@ export function dictation({ onText, onState }) {
   }
 
   return {
-    supported: !!Recognition,
+    supported: !!Recognition && !keyboardMic,
     active: () => !!current,
     start(before) {
       current = { base: before.trimEnd(), rec: null, stopping: false, finish: null };
