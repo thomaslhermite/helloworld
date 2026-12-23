@@ -1,5 +1,5 @@
 // Hors ligne : réseau d'abord (3 s au plus), sinon la copie enregistrée.
-const CACHE = 'habitudes-v33';
+const CACHE = 'habitudes-v34';
 const FILES = ['./', 'style.css', 'app.js', 'core.js', 'party.js', 'sync.js', 'speech.js', 'manifest.webmanifest', 'confidentialite.html',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

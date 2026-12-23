@@ -295,20 +295,24 @@ function homeScreen() {
 
 // Raccourcis de la catégorie Récurrent, tant que l'habitude n'existe pas.
 const IDEAS = [
-  { name: 'Faire les surfaces', emoji: '🧽', recurring: true, shared: true },
-  { name: 'Préparer le repas', emoji: '🍳', recurring: true, shared: true },
-  { name: 'Ranger la cuisine', emoji: '🍽️', recurring: true, shared: true },
-  { name: 'Sortir les poubelles', emoji: '🗑️', recurring: true, shared: true, period: 'week' },
-  { name: 'Faire une lessive', emoji: '🧺', recurring: true, shared: true },
-  { name: 'Étendre une lessive', emoji: '👕', recurring: true, shared: true },
-  { name: 'Plier le linge', emoji: '👖', recurring: true, shared: true },
-  { name: 'Ranger le linge', emoji: '🧦', recurring: true, shared: true },
-  { name: 'Aspirateur en haut', emoji: '🧹', recurring: true, shared: true, period: 'week' },
-  { name: 'Aspirateur en bas', emoji: '🧹', recurring: true, shared: true, period: 'week' },
-  { name: 'Passer la serpillière', emoji: '🪣', recurring: true, shared: true, period: 'week' },
-  { name: 'Laver la douche', emoji: '🚿', recurring: true, shared: true, period: 'month' },
-  { name: 'Laver les toilettes du haut', emoji: '🚽', recurring: true, shared: true, period: 'week' },
-  { name: 'Laver les toilettes du bas', emoji: '🧻', recurring: true, shared: true, period: 'week' },
+  { name: 'Faire les surfaces', emoji: '🧽', recurring: true, shared: true, effort: 1 },
+  { name: 'Préparer le repas', emoji: '🍳', recurring: true, shared: true, effort: 3 },
+  { name: 'Ranger la cuisine', emoji: '🍽️', recurring: true, shared: true, effort: 3 },
+  { name: 'Sortir les poubelles', emoji: '🗑️', recurring: true, shared: true, period: 'week', effort: 1 },
+  { name: 'Faire une lessive', emoji: '🧺', recurring: true, shared: true, effort: 1 },
+  { name: 'Étendre une lessive', emoji: '👕', recurring: true, shared: true, effort: 3 },
+  { name: 'Plier le linge', emoji: '👖', recurring: true, shared: true, effort: 3 },
+  { name: 'Ranger le linge', emoji: '🧦', recurring: true, shared: true, effort: 1 },
+  { name: 'Aspirateur en haut', emoji: '🧹', recurring: true, shared: true, period: 'week', effort: 3 },
+  { name: 'Aspirateur en bas', emoji: '🧹', recurring: true, shared: true, period: 'week', effort: 3 },
+  { name: 'Serpillière en haut', emoji: '🪣', recurring: true, shared: true, period: 'week', effort: 3 },
+  { name: 'Serpillière en bas', emoji: '🪣', recurring: true, shared: true, period: 'week', effort: 3 },
+  { name: 'Laver la douche', emoji: '🚿', recurring: true, shared: true, period: 'month', effort: 5 },
+  { name: 'Laver les toilettes du haut', emoji: '🚽', recurring: true, shared: true, period: 'week', effort: 3 },
+  { name: 'Laver les toilettes du bas', emoji: '🧻', recurring: true, shared: true, period: 'week', effort: 3 },
+  { name: 'Façades de la cuisine', emoji: '🧼', recurring: true, shared: true, period: 'month', effort: 5 },
+  { name: 'Four et micro-ondes', emoji: '🔥', recurring: true, shared: true, period: 'month', effort: 8 },
+  { name: 'Nettoyer le lave-vaisselle', emoji: '💦', recurring: true, shared: true, period: 'month', effort: 3 },
 ];
 
 function habitsScreen() {
