@@ -269,6 +269,20 @@ test('repas : communs au couple, invisibles pour les autres', async () => {
   assert.deepEqual([c.mealAt(a.state, hier), c.mealAt(b.state, hier)], [null, null]);
 });
 
+test('repas : chacun son « j’aime »', async () => {
+  const a = device(lui), b = device(elle);
+  a.state.me = lui.userId; b.state.me = elle.userId;
+  await a.sync(); await b.sync();
+  c.like(a.state, 'Lasagnes', true); c.like(b.state, 'lasagnes', true);
+  await a.sync(); await b.sync(); await a.sync();
+  assert.deepEqual([c.likers(a.state).get('lasagnes'), c.likers(b.state).get('lasagnes')], [['me', elle.userId], ['me', lui.userId]]);
+  c.like(b.state, 'Lasagnes', false);
+  await b.sync(); await a.sync();
+  assert.deepEqual(c.likers(a.state).get('lasagnes'), ['me']);
+  const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
+  assert.deepEqual((await post('sync', {}, as(laure))).shared.likes, []);
+});
+
 test('catégories : communes au couple', async () => {
   const a = device(lui), b = device(elle);
   await a.sync(); await b.sync();

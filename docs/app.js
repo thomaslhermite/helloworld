@@ -1135,12 +1135,47 @@ function mealFaces(meal) {
         : [h('span', { class: 'face mini unknown' }, '?')]));
 }
 
+// Le cœur : je touche, j'aime ce plat. Le nombre dit combien de nous deux l'aiment.
+function heartButton(meal, likers) {
+  const who = likers.get(c.dishKey(meal.text)) ?? [];
+  const mine = who.includes('me');
+  const names = couple().filter((p) => who.includes(p.id)).map((p) => p.name).join(' et ');
+  return h('button', {
+    class: `like${mine ? ' mine' : ''}`, 'aria-pressed': String(mine), 'data-key': `like-${meal.day}`,
+    'aria-label': `J’aime ${meal.text}${names ? `, aimé par ${names}` : ''}`,
+    onclick: () => { c.like(state, meal.text, !mine); save(); },
+  }, h('span', { 'aria-hidden': 'true' }, mine ? '♥' : '♡'), who.length ? h('small', null, who.length) : null);
+}
+
+const agoText = (day) => {
+  const days = c.daysBetween(day, c.dayKey());
+  return days < 60 ? `Il y a ${Math.round(days / 7)} semaines` : `Il y a ${Math.round(days / 30.4)} mois`;
+};
+
+function redoList() {
+  const list = c.toRedo(state);
+  if (!list.length) return [];
+  const plan = (dish) => {
+    const free = c.slots(14).find((at) => !c.mealAt(state, at));
+    if (!free) return void toast('Aucun soir libre dans les deux semaines');
+    c.setMeal(state, { ...free, text: dish.text, who: [], out: dish.out });
+    save();
+    toast(`${dish.text} : ${slotName(free).toLowerCase()}`, () => { c.removeMeal(state, free); save(); });
+  };
+  return [h('h2', null, 'À refaire ?'), h('div', { class: 'card meals' }, ...list.map((x) => h('div', { class: 'meal' },
+    h('span', { class: 'grow' }, h('strong', null, x.text),
+      h('span', { class: 'sub' }, `${agoText(x.day)} · ♥ ${couple().filter((p) => x.who.includes(p.id)).map((p) => p.name).join(' et ')}`)),
+    h('button', { class: 'plan', 'aria-label': `Prévoir ${x.text}`, onclick: () => plan(x) }, 'Prévoir'))))];
+}
+
 function mealsScreen() {
   const meals = c.mealsBySlot(state);
+  const likers = c.likers(state);
   const line = (at, empty) => {
     const meal = meals.get(`${at.day} ${Object.keys(c.SLOTS).indexOf(at.slot)}`);
-    return h('button', { class: 'meal', 'data-key': `meal-${at.day}-${at.slot}`, onclick: () => editMeal(at, meal) },
+    const row = h('button', { class: 'meal', 'data-key': `meal-${at.day}-${at.slot}`, onclick: () => editMeal(at, meal) },
       h('span', { class: 'when' }, slotName(at)), h('strong', { class: meal ? '' : 'add' }, meal?.text ?? `+ ${empty}`), mealFaces(meal));
+    return meal && c.isPast(at) ? h('div', { class: 'meal-row' }, row, heartButton(meal, likers)) : row;
   };
   const next = c.slots(3);
   const linked = [...c.liveHabits(state), ...c.sharedHabits(state)].some((x) => x.meals);
@@ -1148,6 +1183,7 @@ function mealsScreen() {
     h('h1', null, 'Repas du soir'),
     h('h2', null, 'À venir'),
     h('div', { class: 'card meals' }, ...next.map((at) => line(at, 'Prévoir un repas'))),
+    ...redoList(),
     h('h2', null, 'Ces 2 derniers soirs'),
     h('div', { class: 'card meals' }, ...c.slots(2, true).map((at) => line(at, 'Noter ce repas'))),
     h('button', { class: 'btn primary', onclick: () => editMeal(next.find((at) => !c.mealAt(state, at)) ?? next[0]) }, 'Ajouter un repas'),

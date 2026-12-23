@@ -302,3 +302,10 @@ a { color: var(--accent); }
 .cat-row { display: flex; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .cat-row:last-child { border: 0; }
 .cat-row .emoji { font-size: 24px; }
+.meal-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.meal-row:last-child { border: 0; }
+.meal-row .meal { flex: 1; min-width: 0; border: 0; }
+.like { flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: 48px; min-height: 48px; font-size: 26px; line-height: 1; color: var(--c4); }
+.like small { margin-left: 3px; font-size: 14px; font-weight: 700; }
+.meal .sub { display: block; }
+.plan { flex: none; min-height: 44px; padding: 0 13px; border: 1.5px solid var(--accent); border-radius: 12px; color: var(--accent); font-size: 15px; font-weight: 600; }

@@ -1,18 +1,18 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes'];
 // Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
-export const COMMON = ['todos', 'meals', 'categories'];
+export const COMMON = ['todos', 'meals', 'categories', 'likes'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 8;
+const SCHEMA = 9;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -378,6 +378,41 @@ export function dishes(state, count = 6) {
   return [...seen.values()].sort((a, b) => b.times - a.times).slice(0, count).map((x) => x.text);
 }
 
+// « J'aime » : un par personne et par plat (le nom, sans tenir compte des majuscules), pas par soir.
+export const dishKey = (text) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+const myLike = (state, dish) => Object.values(state.likes).filter((x) => !x.ownerId && x.dish === dish)
+  .reduce((a, b) => (a ? newest(a, b) : b), null);
+
+// Plat -> qui l'aime : 'me' ou l'identifiant de l'autre.
+export function likers(state) {
+  const last = new Map();
+  const known = new Set(state.shared.members.map((m) => m.id));
+  for (const x of [...Object.values(state.likes), ...Object.values(state.shared.likes)]) {
+    const who = !x.ownerId || x.ownerId === state.me ? 'me' : x.ownerId;
+    if (x.deleted || (who !== 'me' && !known.has(who))) continue;
+    const key = `${who} ${x.dish}`;
+    if (!(last.get(key)?.updatedAt >= x.updatedAt)) last.set(key, { ...x, who });
+  }
+  const out = new Map();
+  for (const x of last.values()) if (x.on) out.set(x.dish, [...(out.get(x.dish) ?? []), x.who]);
+  return out;
+}
+export function like(state, text, on) {
+  const dish = dishKey(text);
+  const mine = myLike(state, dish);
+  put(state, 'likes', mine ? { id: mine.id, on } : { id: newId(), dish, on, shared: true, deleted: false });
+}
+
+// Plats aimés, ni mangés depuis un mois ni déjà prévus : aimés des deux d'abord, puis les plus anciens.
+export function toRedo(state, count = 3, today = dayKey()) {
+  const last = new Map();
+  for (const m of mealsBySlot(state).values()) if (!(last.get(dishKey(m.text))?.day >= m.day)) last.set(dishKey(m.text), m);
+  const limit = addDays(today, -30);
+  return [...likers(state)].map(([dish, who]) => ({ ...last.get(dish), who }))
+    .filter((x) => x.day && x.day <= limit)
+    .sort((a, b) => b.who.length - a.who.length || (a.day < b.day ? -1 : 1)).slice(0, count);
+}
+
 // Les repas mangés cochent l'habitude « Préparer le repas » de qui les a préparés. C'est calculé, pas
 // enregistré ; et si la personne l'a aussi notée à la main ce jour-là, seul le plus grand des deux compte.
 export const MEAL_HABIT = 'Préparer le repas';
@@ -606,6 +641,13 @@ export function normalize(raw) {
       cooks: Array.isArray(m.cooks) ? m.cooks.filter((x) => typeof x === 'string').slice(0, 2).map((x) => x.slice(0, 64)) : [],
       shared: !!m.shared, deleted: !!m.deleted, updatedAt: m.updatedAt,
       ...(m.ownerId && { ownerId: String(m.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.likes ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.dish !== 'string') continue;
+    out.likes[x.id] = {
+      id: x.id, dish: x.dish.slice(0, 120), on: !!x.on, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }
   for (const x of Object.values(raw?.categories ?? {})) {

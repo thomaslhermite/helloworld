@@ -250,3 +250,22 @@ test('catégories : rangement automatique, modification, suppression', () => {
   s.shared.categories.z = { id: 'z', key: 'sols', name: 'Balai', emoji: '', order: 2, gone: false, updatedAt: Date.now() + 1000, ownerId: 'elle' };
   assert.deepEqual(names().filter((n) => ['Sols', 'Ménage', 'Balai'].includes(n)), ['Balai']);
 });
+
+test('repas : j’aime de chacun, plats à refaire', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  const d = (n) => c.addDays(c.dayKey(), n);
+  const meal = (n, text) => c.setMeal(s, { day: d(n), slot: 'soir', text, who: [], out: false });
+  const hers = (dish, on = true, updatedAt = 1, ownerId = 'elle') => { const id = dish + updatedAt + ownerId; s.shared.likes[id] = { id, dish, on, updatedAt, ownerId }; };
+  meal(-60, 'Lasagnes'); meal(-30, 'Curry'); meal(-90, 'Soupe'); meal(-29, 'Riz'); meal(-70, 'Pizza'); meal(-80, 'Tarte'); meal(2, 'pizza');
+  for (const t of ['Lasagnes', 'Riz', 'Pizza', 'Curry', 'Jamais mangé']) c.like(s, t, true);
+  c.like(s, ' curry ', false); c.like(s, 'CURRY', true); // un seul « j'aime » par plat
+  assert.equal(Object.values(s.likes).filter((x) => x.dish === 'curry').length, 1);
+  hers('curry'); hers('tarte'); hers('soupe'); hers('soupe', false, 2); hers('soupe', true, 3, 'parti');
+  assert.deepEqual(c.likers(s).get('curry'), ['me', 'elle']);
+  assert.deepEqual(c.toRedo(s).map((x) => [x.text, x.who.length]), [['Curry', 2], ['Tarte', 1], ['Lasagnes', 1]]);
+  c.like(s, 'Lasagnes', false);
+  assert.equal(c.toRedo(s).length, 2);
+  assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).likes, s.likes);
+});
