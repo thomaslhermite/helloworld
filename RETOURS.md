@@ -19,3 +19,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 11 | 23/12 | 💡 | Habitudes | Un champ de filtre pour retrouver une habitude facilement. | En ligne |
 | 12 | 23/12 | 💡 | Défis | La durée est choisie par la personne qui lance le défi : 1 semaine, 1 mois ou 1 trimestre. | En ligne |
 | 13 | 23/12 | 💡 | Paramètres | Notifications à configurer dans les paramètres. Une par action urgente, le matin (8 h par défaut, heure réglable). Un récapitulatif du curseur, le soir (21 h par défaut, heure réglable). | En ligne |
+| 14 | 23/12 | 🎨 | Habitudes | Les groupes « À faire » et « Fait » dans toutes les catégories, pas seulement « Tous ». | Développé, à publier |

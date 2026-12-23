@@ -470,7 +470,14 @@ const IDEAS = [
 let category = c.ALL; // affichée dans l'onglet Habitudes
 let query = '';
 let slide = '';
-let shifted = 0; // dans « Tous », une tuile notée change de place : ne pas toucher sa remplaçante par erreur
+let shifted = 0; // une habitude faite change de groupe, donc de place : ne pas toucher sa remplaçante par erreur
+const justShifted = () => Date.now() - shifted < 350;
+function changing(habit, day, action) {
+  const color = () => statusOf(habit, totalsOf(state, habit), day)?.color;
+  const before = color();
+  action();
+  if (color() !== before) shifted = Date.now();
+}
 
 function habitsScreen() {
   const clear = h('button', { class: 'icon', 'aria-label': 'Effacer le filtre', hidden: !query, onclick: () => { query = input.value = ''; clear.hidden = true; refreshHabits(); } }, '×');
@@ -511,8 +518,8 @@ const archivedList = (habits) => (habits.length ? [h('h2', null, 'Archivées'), 
   h('button', { class: 'open', 'aria-label': `Modifier ${x.name}`, 'data-key': `edit-${x.id}`, onclick: () => editHabit(x) },
     icon(x), h('span', { class: 'grow' }, h('span', { class: 'name' }, x.name), h('span', { class: 'sub' }, goalText(x))))))] : []);
 
-// « Tous » : ce qui reste à faire (les retards d'abord), ce qui est fait, puis ce qui n'a rien à atteindre.
-function allHabits(habits, day, list) {
+// Ce qui reste à faire (les retards d'abord), ce qui est fait, puis ce qui n'a rien à atteindre.
+function groupedHabits(habits, day, list) {
   const place = (x) => list.findIndex((y) => y.key === c.categoryOf(x, list));
   const color = new Map(habits.map((x) => [x.id, x.direction === 'max' ? null : statusOf(x, totalsOf(state, x), day)?.color]));
   const sorted = [...habits].sort((a, b) => (color.get(b.id) === 'late') - (color.get(a.id) === 'late') || place(a) - place(b));
@@ -559,7 +566,7 @@ function habitResults() {
     'aria-current': i === at && 'true', 'data-key': `cat-${x.key}`, onclick: () => show(i),
   }, `${x.emoji} ${x.name} `.trimStart(), h('small', null, count(x.key)))));
   const page = h('div', { class: `cat-page ${slide}` },
-    ...(all ? allHabits(here, day, real) : habitList(here, day)),
+    ...groupedHabits(here, day, real),
     here.length ? null : h('div', { class: 'card empty' }, h('p', { class: 'muted' }, all ? 'Choisissez une tâche ci-dessous, ou créez la vôtre.'
       : category === c.PERSONAL ? 'Vos habitudes à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).' : 'Rien dans cette catégorie pour le moment.')),
     here.some((x) => x.recurring) ? h('p', { class: 'muted hint' }, 'Toucher : c’est fait. Appui long : historique et réglages.') : null,
@@ -623,14 +630,11 @@ function habitCard(habit, day) {
       h('button', {
         class: 'round', 'aria-label': `Annuler la dernière saisie : ${habit.name}`, 'data-key': `minus-${habit.id}`,
         disabled: !dayEntries.length,
-        onclick: () => { c.removeEntry(state, dayEntries[0].id); save(); },
+        onclick: () => { if (!justShifted()) changing(habit, day, () => { c.removeEntry(state, dayEntries[0].id); save(); }); },
       }, '−'),
       h('button', {
         class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
-        onclick: () => {
-          record(habit, day, habit.step);
-          save();
-        },
+        onclick: () => { if (!justShifted()) changing(habit, day, () => { record(habit, day, habit.step); save(); }); },
       }, '+')),
     habit.goal ? h('div', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${ratio * 100}%` } })) : null,
     sharedLine(habit, day));
@@ -693,10 +697,8 @@ function habitTile(habit, day) {
       onclick: (e) => {
         release();
         if (held && e.detail) return; // fin d'un appui long
-        if (Date.now() - shifted < 350) return;
-        if (finished) return open();
-        if (category === c.ALL && !query.trim()) shifted = Date.now();
-        note(habit, day);
+        if (justShifted()) return;
+        if (finished) open(); else changing(habit, day, () => note(habit, day));
       },
     },
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
