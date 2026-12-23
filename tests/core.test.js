@@ -377,3 +377,41 @@ test('notifications : textes et adresses acceptées', () => {
   assert.deepEqual(['https://web.push.apple.com/abc', 'https://web.push.apple.com.pirate.fr/x', 'http://web.push.apple.com/x', 'https://127.0.0.1/x', 'https://web.push.apple.com:8443/x', 'x'].map((u) => goodEndpoint(u)),
     [true, false, false, false, false, false]);
 });
+
+test('flamme : 80 % à deux, jokers du mois, jour en cours', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  const ids = ['a', 'b', 'd', 'e', 'f'];
+  for (const id of ids) c.put(s, 'habits', habit({ id, goal: 1, recurring: true, shared: true, createdDay: '2026-01-25' }));
+  c.put(s, 'habits', habit({ id: 'perso', goal: 1, recurring: true, createdDay: '2026-01-25' }));
+  const full = (day, n = 4) => { c.addEntry(s, 'a', day, 1); for (const habitId of ids.slice(1, n)) s.shared.totals.push({ habitId, userId: 'elle', day, total: 1 }); };
+  const look = (today) => { const f = c.flame(s, today); return [f.count, f.record, f.jokers]; };
+  assert.deepEqual(look('2026-01-25'), [0, 0, 2]);
+  for (const d of ['25', '26', '27']) full(`2026-01-${d}`);
+  full('2026-01-28', 3); // 3 sur 5 : manqué, joker
+  assert.deepEqual(look('2026-01-28'), [3, 3, 2], 'le jour en cours n’éteint rien');
+  assert.deepEqual([c.flame(s, '2026-01-28').done, c.flame(s, '2026-01-28').need], [3, 4]);
+  full('2026-01-29');
+  assert.deepEqual(look('2026-01-30'), [4, 4, 1]);
+  full('2026-02-01'); // le 30 joker, le 31 n'en a plus : éteinte, puis jokers neufs en février
+  assert.deepEqual(look('2026-02-01'), [1, 4, 2]);
+  assert.deepEqual(['28', '30', '31'].map((d) => c.flame(s, '2026-02-01').days.get(`2026-01-${d}`)), ['joker', 'joker', 'missed']);
+  full('2026-01-31'); // noté en retard : rallumée
+  assert.deepEqual(look('2026-02-01'), [6, 6, 2]);
+  assert.deepEqual([c.flame(c.emptyState(), '2026-02-01').count, c.flame(c.emptyState(), '2026-02-01').need], [0, 0]);
+});
+
+test('série 50-50 : entre 40 et 60, soirs vides ignorés', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  const people = [{ id: 'elle', points: 0 }, { id: null, points: 0 }];
+  const evenings = (...list) => { s.shared.evenings = list.flatMap(([a, b], i) => [['elle', a], ['moi', b]].map(([userId, points]) => ({ day: c.addDays('2026-03-01', i), userId, points }))); };
+  const look = () => { const x = c.balanceStreak(s, people, '2026-03-31'); return [x.count, x.record]; };
+  evenings([5, 5], [6, 4], [4, 6], [7, 3], [5, 5], [0, 0], [9, 9]);
+  assert.deepEqual(look(), [2, 3]);
+  evenings([5, 5], [61, 39]);
+  assert.deepEqual(look(), [0, 1]);
+  evenings();
+  assert.deepEqual(look(), [0, 0]);
+});

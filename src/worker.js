@@ -3,7 +3,7 @@
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
 import { COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
-import { KEPT, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
+import { lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
 import { cursorMessage, goodEndpoint, newServerKey, send, urgentMessages } from './push.js';
 
 const DAY = 86400000;
@@ -525,7 +525,7 @@ export class Store extends DurableObject {
       FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
       WHERE r.vote = 1 AND r.user_id IN ${theirs} AND (a.user_id = ? OR (a.visible = 1 AND a.user_id IN ${theirs}))`, ...them, user.id, ...them);
     const evenings = this.rows('SELECT day, user_id AS userId, points FROM evenings WHERE couple = ? AND day >= ? ORDER BY day',
-      user.couple, addDays(lastEvening(Date.now()), -KEPT));
+      user.couple, addDays(lastEvening(Date.now()), -400)); // la courbe en montre 60, les records remontent plus loin
     return { stamp, members: this.members(user), evenings, habits, totals, anecdotes: latest('anecdotes'), votes, ...Object.fromEntries(COMMON.map((table) => [table, latest(table)])) };
   }
 }

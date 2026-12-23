@@ -423,12 +423,62 @@ function rateChallenge(x, other) {
     submit));
 }
 
+// --- Séries du couple : la flamme, l'équilibre, les jokers ---
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+const jokers = (left) => h('span', { class: 'jokers', 'aria-hidden': 'true' }, ...Array.from({ length: c.JOKERS }, (_, i) => h('span', { class: i < left ? '' : 'used' }, '🃏')));
+const streaks = (today) => {
+  const people = c.shares(state, session.name, c.addDays(today, -6), today);
+  return { people, flame: c.flame(state, today), balance: c.balanceStreak(state, people, today) };
+};
+function streakLine(today) {
+  if (!session || state.shared.members.length !== 1) return null;
+  const { flame, balance } = streaks(today);
+  const item = (icon, n, word) => h('span', { 'aria-hidden': 'true' }, `${icon} `, h('b', null, n), ` ${word}${n > 1 ? 's' : ''}`);
+  return h('button', {
+    class: 'card streaks', 'data-key': 'streaks', onclick: openStreaks,
+    'aria-label': `Flamme : ${plural(flame.count, 'jour')}. Série 50-50 : ${plural(balance.count, 'soir')}. ${plural(flame.jokers, 'joker')}. Voir le détail`,
+  }, item('🔥', flame.count, 'jour'), item('⚖️', balance.count, 'soir'), jokers(flame.jokers), h('span', { class: 'more', 'aria-hidden': 'true' }, '›'));
+}
+
+function openStreaks() {
+  const today = c.dayKey();
+  const { people: [a, b], flame, balance } = streaks(today);
+  const missing = flame.need - flame.done;
+  const start = c.addDays(c.periodStart(today, 'week'), -21);
+  const cells = Array.from({ length: c.daysBetween(start, today) + 1 }, (_, i) => c.addDays(start, i)).map((day) => {
+    const kind = flame.days.get(day) ?? (day === today ? 'now' : 'none');
+    const said = { ok: 'réussi', joker: 'joker', missed: 'manqué', now: 'en cours', none: 'aucune tâche' }[kind];
+    return h('span', { class: `day ${kind}${day === today ? ' today' : ''}`, role: 'img', 'aria-label': `${short(day)} : ${said}` },
+      { ok: '🔥', joker: '🃏', missed: '·' }[kind] ?? String(c.parseDay(day).getDate()));
+  });
+  const head = (icon, title, record) => h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, icon),
+    h('span', { class: 'grow' }, h('strong', null, title), h('span', { class: 'sub' }, record)));
+  const sum = a.points + b.points;
+  const left = sum ? Math.round((a.points / sum) * 100) : 50;
+  openSheet('Vos séries',
+    h('div', { class: 'card' },
+      head('🔥', `La flamme : ${plural(flame.count, 'jour')}`, `Record : ${plural(flame.record, 'jour')}`),
+      h('p', { class: 'muted' }, 'Un jour compte quand vous avez fait, à vous deux, au moins 80 % des tâches quotidiennes communes.'),
+      h('p', null, h('strong', null, !flame.need ? 'Ajoutez une tâche quotidienne commune pour l’allumer.'
+        : missing > 0 ? `Encore ${plural(missing, 'tâche')} aujourd’hui.` : 'C’est gagné pour aujourd’hui 🎉')),
+      h('div', { class: 'calendar' }, ...['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => h('span', { class: 'weekday', 'aria-hidden': 'true' }, d)), ...cells),
+      h('p', { class: 'muted legend' }, '🔥 réussi · 🃏 joker · « · » manqué'),
+      h('div', { class: 'row joker-row' }, jokers(flame.jokers), h('span', { class: 'grow' },
+        h('strong', null, `${flame.jokers ? plural(flame.jokers, 'joker') : 'Aucun joker'} ${flame.jokers > 1 ? 'restants' : 'restant'} ce mois-ci`),
+        h('span', { class: 'sub' }, `${c.JOKERS} par mois, utilisés tout seuls`)))),
+    h('div', { class: 'card' },
+      head('⚖️', `Série 50-50 : ${plural(balance.count, 'soir')}`, `Record : ${plural(balance.record, 'soir')}`),
+      h('p', { class: 'muted' }, 'Un soir compte quand le curseur est entre 40 et 60, à 23 h.'),
+      h('p', null, h('strong', null, sum ? `En ce moment : ${left}-${100 - left}.` : 'Pas encore de points sur 7 jours.'))));
+}
+
 function homeScreen() {
   const today = c.dayKey();
   const urgent = c.visibleTodos(state).filter((t) => t.urgent);
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+    streakLine(today) ?? '',
     emailCard() ?? '',
     h('h2', null, 'Urgent'),
     ...(urgent.length ? urgent.map((t) => h('div', { class: 'card urgent row' },

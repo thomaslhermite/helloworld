@@ -522,21 +522,65 @@ export function shares(state, me, from, today) {
   return people.map((p) => ({ id: p.id, name: p.name, ...sums.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
 
-// Évolution du curseur sur deux mois : les soirs enregistrés par le serveur, puis l'état actuel.
+// Les soirs enregistrés par le serveur pour ces deux personnes, du plus ancien au plus récent.
 // `people` : le résultat de `shares` ; `share` : la part de la première personne, 0,5 si personne n'a de points.
-export function evolution(state, people, today) {
-  const from = addDays(today, -60);
+const eveningPoint = (day, [a, b]) => ({ day, points: [a, b], share: a + b ? a / (a + b) : 0.5 });
+function pastEvenings(state, people, today) {
   const days = new Map();
-  for (const { day, userId, points } of state.shared.evenings) {
-    if (day < from || day >= today) continue;
-    days.set(day, { ...days.get(day), [userId]: points });
+  for (const { day, userId, points } of state.shared.evenings) if (day < today) days.set(day, { ...days.get(day), [userId]: points });
+  return [...days].map(([day, by]) => [day, people.map((p) => by[p.id ?? state.me])])
+    .filter(([, both]) => both.every((n) => n !== undefined)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, both]) => eveningPoint(day, both));
+}
+// Évolution du curseur sur deux mois : les soirs passés, puis l'état actuel.
+export const evolution = (state, people, today) => [
+  ...pastEvenings(state, people, today).filter((x) => x.day >= addDays(today, -60)),
+  eveningPoint(today, people.map((p) => p.points)),
+];
+
+// --- Séries du couple ---
+
+// Soirs d'affilée où le curseur est entre 40 et 60. Un soir sans aucun point ne compte ni pour ni contre.
+export function balanceStreak(state, people, today) {
+  let count = 0, record = 0;
+  for (const { points: [a, b], share } of pastEvenings(state, people, addDays(today, 1))) {
+    if (!(a + b)) continue;
+    count = Math.abs(share - 0.5) <= 0.1 + 1e-9 ? count + 1 : 0;
+    record = Math.max(record, count);
   }
-  const point = (day, [a, b]) => ({ day, points: [a, b], share: a + b ? a / (a + b) : 0.5 });
-  return [
-    ...[...days].map(([day, by]) => [day, people.map((p) => by[p.id ?? state.me])])
-      .filter(([, both]) => both.every((n) => n !== undefined)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, both]) => point(day, both)),
-    point(today, people.map((p) => p.points)),
-  ];
+  return { count, record };
+}
+
+// La flamme : jours d'affilée avec au moins 80 % des tâches quotidiennes communes faites, peu importe par qui.
+// Deux jokers par mois civil sauvent chacun un jour manqué, sans l'ajouter à la série. Aujourd'hui n'éteint jamais la flamme.
+// Tout est recalculé depuis les saisies : noter la veille en retard peut donc la rallumer.
+export const JOKERS = 2;
+export function flame(state, today) {
+  const oldest = addDays(today, -399); // le serveur ne partage que 400 jours : même résultat sur les deux téléphones
+  const habits = [...liveHabits(state), ...sharedHabits(state)]
+    .filter((x) => isCommon(x) && x.period === 'day' && x.goal != null && x.direction !== 'max')
+    .map((habit) => { const totals = countedTotals(state, habit); return { habit, totals, from: firstDay(habit, totals) }; });
+  const days = new Map(); // jour -> 'ok' | 'joker' | 'missed' ; absent : aucune tâche ce jour-là
+  let count = 0, record = 0, month = '', left = JOKERS, now = { done: 0, need: 0 };
+  let day = habits.reduce((min, x) => (x.from < min ? x.from : min), today);
+  if (day < oldest) day = oldest;
+  for (; day <= today; day = addDays(day, 1)) {
+    if (day.slice(0, 7) !== month) { month = day.slice(0, 7); left = JOKERS; }
+    const list = habits.filter((x) => x.from <= day);
+    const done = list.filter((x) => goalMet(x.habit, x.totals.get(day) ?? 0)).length;
+    const need = Math.max(0, Math.ceil(list.length * 0.8 - 1e-9));
+    if (day === today) now = { done, need };
+    if (!list.length) continue;
+    if (done >= need) {
+      days.set(day, 'ok');
+      count += 1;
+      record = Math.max(record, count);
+    } else if (day !== today) {
+      const saved = count > 0 && left > 0; // rien à sauver si la flamme est déjà éteinte
+      days.set(day, saved ? 'joker' : 'missed');
+      if (saved) left -= 1; else count = 0;
+    }
+  }
+  return { count, record, jokers: left, days, ...now };
 }
 
 // Mes habitudes affichées dans le même groupe que celle-ci.

@@ -3,7 +3,7 @@ import { addDays, shares } from '../docs/core.js';
 
 const HOUR = 3600000;
 const EVENING = 23;
-export const KEPT = 61; // deux mois glissants
+const KEPT = 61; // deux mois glissants, recalculés la première fois
 
 const format = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',

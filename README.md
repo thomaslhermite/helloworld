@@ -45,6 +45,9 @@ interrupteurs et heures réglables, heure de Paris. Elles s'arrêtent à la déc
 Sous le curseur, sa courbe sur deux mois glissants. Le serveur enregistre l'état du curseur chaque soir à 23 h, heure de Paris ; un soir
 enregistré ne change plus. La première fois, les soirs passés sont recalculés à partir des saisies. Délier les comptes efface la courbe.
 
+En haut, les **séries** du couple. 🔥 La flamme : jours d'affilée avec au moins 80 % des tâches quotidiennes communes faites ; deux jokers par
+mois civil sauvent chacun un jour manqué. ⚖️ La série 50-50 : soirs d'affilée où le curseur est entre 40 et 60 à 23 h.
+
 Toucher un anneau montre ce qui est fait et ce qui reste à faire ; toucher le curseur, les points de chacun par habitude.
 
 ## Défis

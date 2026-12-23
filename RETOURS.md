@@ -20,6 +20,6 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 12 | 23/12 | 💡 | Défis | La durée est choisie par la personne qui lance le défi : 1 semaine, 1 mois ou 1 trimestre. | En ligne |
 | 13 | 23/12 | 💡 | Paramètres | Notifications à configurer dans les paramètres. Une par action urgente, le matin (8 h par défaut, heure réglable). Un récapitulatif du curseur, le soir (21 h par défaut, heure réglable). | En ligne |
 | 14 | 23/12 | 🎨 | Habitudes | Les groupes « À faire » et « Fait » dans toutes les catégories, pas seulement « Tous ». | Développé, à publier |
-| 15 | 23/12 | 💡 | Accueil | La flamme du couple : jours d'affilée avec au moins 80 % des tâches quotidiennes faites à deux. | Visuels proposés |
-| 16 | 23/12 | 💡 | Accueil | La série 50-50 : soirs d'affilée où le curseur reste entre 40 et 60. | Visuels proposés |
-| 17 | 23/12 | 💡 | Accueil | Des jokers, utilisés tout seuls, pour qu'un jour manqué n'éteigne pas la flamme. | Visuels proposés |
+| 15 | 23/12 | 💡 | Accueil | La flamme du couple : jours d'affilée avec au moins 80 % des tâches quotidiennes faites à deux. | Développé, à publier |
+| 16 | 23/12 | 💡 | Accueil | La série 50-50 : soirs d'affilée où le curseur reste entre 40 et 60. | Développé, à publier |
+| 17 | 23/12 | 💡 | Accueil | Des jokers, utilisés tout seuls, pour qu'un jour manqué n'éteigne pas la flamme. | Développé, à publier |
