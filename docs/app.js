@@ -50,7 +50,7 @@ function writeJson(key, value) {
 let session = readJson(SESSION);
 const load = (userId) => c.normalize(readJson(dataKey(userId)));
 let state = load(session?.userId);
-let tab = 'habits';
+let tab = 'home';
 let viewedDay = null; // null = aujourd'hui, même après minuit
 let syncStatus = '';
 
@@ -85,6 +85,7 @@ async function syncNow() {
   return ok;
 }
 async function exchange(userId) {
+  const wasExpired = expired;
   let changed = tab === 'account';
   let rejected = 0;
   let ok = true;
@@ -107,7 +108,7 @@ async function exchange(userId) {
     if (e.code === 'signed_out') expired = true;
     syncStatus = `${e.message} Vos saisies restent enregistrées sur ce téléphone.`;
   }
-  if (changed) render();
+  if (changed || expired !== wasExpired) render();
   return ok;
 }
 
@@ -136,16 +137,70 @@ const icon = (habit) => h('span', { class: 'emoji', 'aria-hidden': 'true' }, hab
 
 // --- Écrans ---
 
-const TABS = { habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire', account: 'Compte' };
+const TABS = { home: 'Accueil', habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire' };
 
 function render() {
   const focused = document.activeElement?.dataset?.key;
   tabs.replaceChildren(...Object.entries(TABS).map(([id, label]) => h('button', {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
-    onclick: () => { tab = id; viewedDay = null; render(); scrollTo(0, 0); },
-  }, label)));
-  main.replaceChildren(...{ habits: habitsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
+    class: id === 'home' && 'home', 'aria-label': id === 'home' && label,
+    onclick: () => goTo(id),
+  }, id === 'home' ? drawing('home') : label)));
+  main.replaceChildren(settingsButton(), ...{ home: homeScreen, habits: habitsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
   if (focused && !sheet.open) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
+const DRAWINGS = {
+  gear: [
+    'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z',
+    'M19.4 13.5a7.6 7.600 0 0 0 0-3l2-1.500-2-3.500-2.400 1a7.600 7.600 0 0 0-2.600-1.500L14 2.500h-4l-.4 2.500A7.600 7.600 0 0 0 7 6.500l-2.400-1-2 3.500 2 1.500a7.600 7.600 0 0 0 0 3l-2 1.500 2 3.500 2.400-1a7.600 7.600 0 0 0 2.600 1.500l.4 2.500h4l.4-2.500a7.600 7.600 0 0 0 2.600-1.500l2.400 1 2-3.500Z',
+  ],
+  home: ['M3.500 11.500 12 4l8.500 7.500', 'M6 9.500V20h4.500v-5.500h3V20H18V9.500'],
+};
+function drawing(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of DRAWINGS[name]) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// Compte et réglages : une roue discrète en haut de chaque écran plutôt qu'un onglet.
+function settingsButton() {
+  return h('button', {
+    class: `gear${expired ? ' alert' : ''}`, 'data-key': 'settings', 'aria-current': tab === 'account' && 'page',
+    'aria-label': expired ? 'Compte et réglages : reconnexion nécessaire' : 'Compte et réglages',
+    onclick: () => goTo('account'),
+  }, drawing('gear'));
+}
+
+function goTo(id) {
+  tab = id;
+  viewedDay = null;
+  render();
+  scrollTo(0, 0);
+}
+
+const EVENTS = { habits: 'ajouté une habitude', anecdotes: 'raconté une anecdote', todos: 'ajouté une tâche' };
+
+function homeScreen() {
+  const today = c.dayKey();
+  const events = c.eventsOn(state, today);
+  const time = (at) => new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return [
+    h('h1', null, 'Aujourd’hui'),
+    h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+    ...events.map((x) => h('button', { class: 'card event', 'data-key': `event-${x.id}`, onclick: () => goTo(x.kind) },
+      h('span', { class: 'row' },
+        h('span', { class: 'sub grow' }, h('strong', null, x.mine ? 'Vous' : x.author), ` ${x.mine ? 'avez' : 'a'} ${EVENTS[x.kind]}`),
+        x.at ? h('span', { class: 'sub' }, time(x.at)) : null),
+      h('span', { class: 'excerpt' }, x.text))),
+    !events.length && h('p', { class: 'card empty muted' }, 'Rien de nouveau aujourd’hui. Les habitudes, anecdotes et tâches ajoutées dans la journée apparaîtront ici, avec le nom de la personne.'),
+  ].filter(Boolean);
 }
 
 function habitsScreen() {
@@ -218,7 +273,7 @@ function moveHabit(id, step) {
 function accountScreen() {
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   return [
-    h('h1', null, 'Compte'),
+    h('h1', null, 'Compte et réglages'),
     !installed && h('div', { class: 'card' },
       h('strong', null, 'Installer sur l’iPhone'),
       h('p', { class: 'muted' }, 'Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». Faites-le avant de saisir vos habitudes : l’app installée a son propre stockage, et Safari peut effacer celui d’un site non visité pendant 7 jours.')),
@@ -302,7 +357,7 @@ function editHabit(habit) {
     }
     c.put(state, 'habits', {
       ...(habit ? { id: habit.id } : {
-        id: c.newId(), createdDay: c.dayKey(), archived: false, deleted: false,
+        id: c.newId(), createdDay: c.dayKey(), at: Date.now(), archived: false, deleted: false,
         order: Math.max(-1, ...c.liveHabits(state).map((x) => x.order)) + 1,
       }),
       name, emoji: f.emoji.trim(), color: Number(f.color), unit: f.unit.trim(), step, goal, direction: f.direction, period: f.period,
@@ -332,7 +387,7 @@ function editHabit(habit) {
         h('span', null, h('strong', null, 'Partager avec mon foyer'),
           h('span', { class: 'sub' }, session
             ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app.'
-            : 'Il faut d’abord se connecter, dans l’onglet Compte.'))),
+            : 'Il faut d’abord se connecter, avec la roue en haut à droite de l’écran.'))),
       error,
       h('button', { class: 'btn primary' }, 'Enregistrer')),
     habit && h('div', { style: { marginTop: '10px' } },
@@ -545,7 +600,7 @@ function editNote(kind, a) {
   text.addEventListener('input', () => { recorder.cancel(); keepDraft(); });
   const shared = a ? a.shared : !!session; // partagé par défaut ; sans compte, rien ne l'est
   const others = state.shared.members.map((m) => m.name).join(', ');
-  const hint = !session ? 'Il faut d’abord se connecter, dans l’onglet Compte.'
+  const hint = !session ? 'Il faut d’abord se connecter, avec la roue en haut à droite de l’écran.'
     : a?.ownerId ? `Seul ${a.author} peut changer ce réglage.`
       : `Visible par ${others || 'les personnes que vous inviterez'}. Décochez pour garder pour vous.`;
 
@@ -769,10 +824,10 @@ async function inviteSheet() {
     h('ol', { class: 'muted' },
       h('li', null, 'Elle ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil.'),
       h('li', null, 'Elle ouvre l’app depuis la nouvelle icône.'),
-      h('li', null, 'Dans Compte > Créer un compte, elle entre le code.')),
+      h('li', null, 'Elle touche la roue en haut à droite, puis « Créer un compte », et entre le code.')),
     h('button', {
       class: 'btn primary',
-      onclick: () => shareLink(`Rejoins-moi sur Notre app famille. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil. Dans l’app : Compte > Créer un compte, avec le code ${code}.`, url),
+      onclick: () => shareLink(`Rejoins-moi sur Notre app famille. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil. Dans l’app : la roue en haut à droite, puis « Créer un compte », avec le code ${code}.`, url),
     }, 'Envoyer l’invitation'));
 }
 

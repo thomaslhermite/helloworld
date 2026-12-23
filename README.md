@@ -25,6 +25,15 @@ son jeton), `npm run deploy:embed` met à jour le même service avec les fichier
 
 Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ouvrir l'app depuis l'icône.
 
+## Compte et réglages
+
+La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
+
+## Accueil
+
+Les habitudes, anecdotes et tâches ajoutées aujourd'hui, avec l'auteur et l'heure. Seul ce qui est partagé
+est visible par les autres membres.
+
 ## Habitudes
 
 L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle habitude** en bas de liste pour en créer une.
@@ -32,7 +41,7 @@ Toucher une habitude ouvre son historique et ses réglages (modifier, archiver, 
 
 ## Partager des habitudes
 
-1. **Compte > Inviter quelqu'un** : la personne crée son compte avec le code (une seule utilisation, 7 jours).
+1. **Roue > Inviter quelqu'un** : la personne crée son compte avec le code (une seule utilisation, 7 jours).
 2. Dans le réglage d'une habitude, cocher **Partager avec mon foyer**.
 
 Chacun fait ses propres saisies. Pour une habitude partagée, les membres voient les totaux par jour des autres.
@@ -55,7 +64,7 @@ est commune : chaque membre peut la modifier ou la supprimer pour tout le foyer.
   de l'app. Sur un autre appareil, un bouton **Dicter** utilise la reconnaissance vocale du navigateur.
 - Le titulaire du compte Cloudflare peut techniquement consulter toute la base.
 - Un mot de passe oublié ne peut pas être récupéré dans l'app.
-- **Compte > Exporter** enregistre une copie de ses données.
+- **Roue > Exporter** enregistre une copie de ses données.
 
 ## Développement
 

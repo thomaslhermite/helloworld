@@ -50,3 +50,17 @@ test('textes longs envoyés en plusieurs fois', () => {
   const n = Object.keys(c.outgoing(s).anecdotes).length;
   assert.ok(n > 0 && n < 100);
 });
+
+test('accueil : ajouts du jour, avec leur auteur, sans les anciens ni les supprimés', () => {
+  const s = withShared(theirs);
+  c.put(s, 'habits', { id: 'h1', name: 'Marche', emoji: '🚶', order: 0, createdDay: today, at: 9 });
+  c.put(s, 'habits', { id: 'h2', name: 'Ancienne', emoji: '', order: 1, createdDay: c.addDays(today, -1) });
+  s.shared.habits = { h3: { id: 'h3', name: 'Yoga', emoji: '', order: 0, createdDay: today, at: null, ownerId: 'u2' } };
+  const todo = c.addTodo(s, 'Pain', true);
+  c.removeTodo(s, c.addTodo(s, 'Supprimée', true).id);
+  assert.deepEqual(c.eventsOn(s, today).map((x) => [x.kind, x.text, x.mine ? 'moi' : x.author]), [
+    ['todos', 'Pain', 'moi'], ['habits', '🚶 Marche', 'moi'], ['anecdotes', 'Bonjour', 'Elle'], ['habits', 'Yoga', 'Elle'],
+  ]);
+  assert.equal(c.normalize({ habits: { h1: s.habits.h1 } }).habits.h1.at, 9);
+  assert.ok(todo.at);
+});

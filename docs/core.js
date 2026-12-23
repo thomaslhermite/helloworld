@@ -233,6 +233,19 @@ export function visibleTodos(state) {
     .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 
+// --- Accueil : ce qui a été ajouté un jour donné, par moi ou par le foyer, le plus récent d'abord ---
+
+export function eventsOn(state, day) {
+  const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
+  const habits = [...liveHabits(state), ...sharedHabits(state)].map((x) => ({
+    kind: 'habits', id: x.id, day: x.createdDay, at: x.at, text: `${x.emoji} ${x.name}`.trim(),
+    mine: !x.ownerId, author: names.get(x.ownerId) ?? 'Le foyer',
+  }));
+  const notes = [['anecdotes', visibleAnecdotes(state)], ['todos', visibleTodos(state)]].flatMap(([kind, list]) =>
+    list.map(({ id, day: on, at, text, mine, author }) => ({ kind, id, day: on, at, text, mine, author })));
+  return [...habits, ...notes].filter((x) => x.day === day).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.id < b.id ? -1 : 1));
+}
+
 // --- Échanges avec le serveur ---
 
 export function outgoing(state, max = 500) {
@@ -333,6 +346,7 @@ export function normalize(raw) {
       period: Object.hasOwn(PERIODS, h.period) ? h.period : 'day',
       order: num(h.order) ? h.order : 0,
       createdDay: isDay(h.createdDay) ? h.createdDay : dayKey(),
+      at: num(h.at) ? h.at : null, // heure de création, inconnue pour les plus anciennes
       archived: !!h.archived,
       shared: !!h.shared,
       deleted: !!h.deleted,
