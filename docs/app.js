@@ -246,6 +246,20 @@ function habitsScreen() {
   ];
 }
 
+// Vert : fait. Orange : à faire. Rouge : manqué. Toujours avec un mot, pas seulement une couleur.
+function statusBadge(habit, totals, day) {
+  const status = c.status(habit, totals, day, c.dayKey());
+  if (!status) return null;
+  const [color, label] = {
+    done: ['ok', habit.direction === 'max' ? 'Respecté' : 'Fait'],
+    todo: ['todo', 'À faire'],
+    late: ['late', `Pas fait ${{ day: 'hier', week: 'la semaine dernière', month: 'le mois dernier' }[habit.period]}`],
+    missed: ['late', 'Pas fait'],
+    over: ['late', 'Dépassé'],
+  }[status];
+  return h('span', { class: `status ${color}` }, label);
+}
+
 function habitCard(habit, day) {
   const totals = session ? c.countedTotals(state, habit) : c.dayTotals(state, habit.id);
   const total = c.periodTotal(habit, totals, day);
@@ -257,7 +271,8 @@ function habitCard(habit, day) {
       h('button', { class: 'open', 'data-key': `open-${habit.id}`, onclick: () => openHabit(habit.id, day) },
         icon(habit),
         h('span', { class: 'grow' }, h('span', { class: 'name' }, habit.name),
-          h('span', { class: 'sub' }, progressText(habit, total) + dayNote))),
+          h('span', { class: 'sub' }, progressText(habit, total).replace(/ · .*/, '') + dayNote),
+          statusBadge(habit, totals, day))),
       h('button', {
         class: 'round', 'aria-label': `Annuler la dernière saisie : ${habit.name}`, 'data-key': `minus-${habit.id}`,
         disabled: !dayEntries.length,

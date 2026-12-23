@@ -78,6 +78,21 @@ export const goalMet = (habit, total) =>
 export const firstDay = (habit, totals) =>
   [...totals.keys()].reduce((a, b) => (b < a ? b : a), habit.createdDay);
 
+// Où en est l'objectif de la période qui contient `day` : 'done' (vert), 'todo' (orange), et en rouge
+// 'late' (période précédente manquée, celle-ci pas encore faite), 'missed' (période finie sans l'avoir fait)
+// ou 'over' (maximum dépassé). null sans objectif, ou avant la création de l'habitude.
+export function status(habit, totals, day, today) {
+  const first = firstDay(habit, totals);
+  const end = periodEnd(day, habit.period);
+  if (habit.goal == null || end < first) return null;
+  if (goalMet(habit, periodTotal(habit, totals, day))) return 'done';
+  if (habit.direction === 'max') return 'over';
+  const start = periodStart(day, habit.period);
+  if (end < today) return start >= first ? 'missed' : null; // créée en cours de période : pas de reproche
+  const before = periodStart(addDays(start, -1), habit.period);
+  return before >= first && !goalMet(habit, periodTotal(habit, totals, before)) ? 'late' : 'todo';
+}
+
 // Périodes consécutives réussies. La période en cours ne casse une série « au moins »
 // que lorsqu'elle est finie ; une série « au plus » ne la compte qu'une fois finie.
 export function streak(habit, totals, today) {

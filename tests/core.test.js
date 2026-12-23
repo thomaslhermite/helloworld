@@ -122,3 +122,25 @@ test('compteur commun : récurrente et partagée seulement', () => {
   assert.equal(c.habitLog(s, s.habits.perso).length, 1, 'habitude privée : mes saisies seulement');
   assert.equal(c.streak(s.habits.cuisine, c.countedTotals(s, s.habits.cuisine), '2026-03-03'), 2);
 });
+
+test('état : vert fait, orange à faire, rouge manqué', () => {
+  const t = (o) => new Map(Object.entries(o));
+  const day = habit({ goal: 1, direction: 'min', period: 'day', createdDay: '2026-03-02' });
+  assert.equal(c.status(day, t({ '2026-03-04': 1 }), '2026-03-04', '2026-03-04'), 'done');
+  assert.equal(c.status(day, t({ '2026-03-03': 1 }), '2026-03-04', '2026-03-04'), 'todo');
+  assert.equal(c.status(day, t({}), '2026-03-04', '2026-03-04'), 'late');
+  assert.equal(c.status(day, t({}), '2026-03-03', '2026-03-04'), 'missed');
+  assert.equal(c.status(day, t({}), '2026-03-02', '2026-03-02'), 'todo', 'créée aujourd’hui');
+  assert.equal(c.status(day, t({}), '2026-03-01', '2026-03-04'), null, 'avant sa création');
+  // Semaines du lundi 2 et du lundi 9 mars ; mercredi 4 = créée en cours de semaine.
+  const week = { ...day, period: 'week' };
+  assert.equal(c.status(week, t({}), '2026-03-10', '2026-03-10'), 'late');
+  assert.equal(c.status(week, t({ '2026-03-08': 1 }), '2026-03-10', '2026-03-10'), 'todo');
+  assert.equal(c.status({ ...week, createdDay: '2026-03-04' }, t({}), '2026-03-10', '2026-03-10'), 'todo');
+  const month = { ...day, period: 'month', createdDay: '2026-02-01' };
+  assert.equal(c.status(month, t({}), '2026-03-10', '2026-03-10'), 'late');
+  const max = { ...day, direction: 'max', goal: 2 };
+  assert.equal(c.status(max, t({ '2026-03-04': 2 }), '2026-03-04', '2026-03-04'), 'done');
+  assert.equal(c.status(max, t({ '2026-03-04': 3 }), '2026-03-04', '2026-03-04'), 'over');
+  assert.equal(c.status({ ...day, goal: null }, t({}), '2026-03-04', '2026-03-04'), null);
+});
