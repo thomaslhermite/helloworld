@@ -139,7 +139,21 @@ const icon = (habit) => h('span', { class: 'emoji', 'aria-hidden': 'true' }, hab
 
 const TABS = { home: 'Accueil', habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire' };
 
+// Redessiner sous un doigt posé ferait perdre le toucher : on attend qu'il soit levé.
+let pressing = false;
+let renderLater = false;
+addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const type of ['pointerup', 'pointercancel', 'blur']) {
+  addEventListener(type, (e) => {
+    if (type === 'blur' && e.target !== window) return;
+    pressing = false;
+    if (renderLater) setTimeout(() => { if (renderLater) render(); }, 80); // après le clic qui suit
+  }, true);
+}
+
 function render() {
+  renderLater = pressing;
+  if (pressing) return;
   const focused = document.activeElement?.dataset?.key;
   tabs.replaceChildren(...Object.entries(TABS).map(([id, label]) => h('button', {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
@@ -238,7 +252,9 @@ function habitsScreen() {
         h('span', { class: 'emoji', 'aria-hidden': 'true' }, '🌱'),
         h('p', null, 'Commencez par définir une habitude à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).')),
     ]),
-    ...(recurring.length || ideas.length ? [h('h2', null, 'Récurrent'), ...recurring.map(card)] : []),
+    ...(recurring.length || ideas.length ? [h('h2', null, 'Récurrent'),
+      ...(recurring.length ? [h('div', { class: 'tiles' }, ...recurring.map((x) => habitTile(x, day))),
+        h('p', { class: 'muted hint' }, 'Toucher : c’est fait. Appui long : historique et réglages.')] : [])] : []),
     ideas.length ? h('div', { class: 'ideas' }, ...ideas.map((x) =>
       h('button', { class: 'idea', 'aria-label': `Créer l’habitude ${x.name}`, onclick: () => editHabit(null, x) }, `+ ${x.emoji} ${x.name}`))) : '',
     ...(others.length ? [h('h2', null, 'Autres habitudes'), ...others.map(card)] : []),
@@ -300,6 +316,13 @@ function habitCard(habit, day) {
 // Qui a fait quoi, moi compris.
 const contributions = (habit) => [{ name: 'Vous', totals: c.dayTotals(state, habit.id) }, ...c.memberTotals(state, habit)];
 
+// Note l'habitude en un geste, avec de quoi se reprendre.
+function note(habit, day) {
+  const { id } = c.addEntry(state, habit.id, day, habit.step);
+  save();
+  toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
+}
+
 // Accueil : une ligne par habitude. La couleur dit l'urgence, la forme du contour dit la fréquence.
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel' };
 function homeHabit(habit, day) {
@@ -315,20 +338,54 @@ function homeHabit(habit, day) {
     h('button', {
       class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
       onclick: () => {
-        const { id } = c.addEntry(state, habit.id, day, habit.step);
-        save();
-        // La ligne disparaît une fois l'objectif atteint : proposer d'annuler.
-        toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
+        note(habit, day); // la ligne disparaît une fois l'objectif atteint, d'où l'annulation proposée
       },
     }, '+'));
 }
 
+// Récurrentes : une tuile chacune. Toucher note l'habitude ; un appui long, ou toucher une tuile déjà faite, ouvre le détail.
+function habitTile(habit, day) {
+  const totals = totalsOf(state, habit);
+  const total = c.periodTotal(habit, totals, day);
+  const status = statusOf(habit, totals, day);
+  const done = status?.color === 'ok' && habit.direction !== 'max';
+  const who = session && c.isCommon(habit)
+    ? contributions(habit).filter((m) => c.periodTotal(habit, m.totals, day) > 0).map((m) => m.name) : [];
+  const sub = done ? ['Fait', who.join(', ')].filter(Boolean).join(' · ')
+    : EVERY[habit.period] + (total > 0 ? ` · ${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '');
+  const open = () => openHabit(habit.id, day);
+  let timer, from, held = false;
+  const release = () => clearTimeout(timer);
+  return h('div', { class: `tile-box col${habit.color}` },
+    h('button', {
+      class: `tile ${habit.period}${done ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
+      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${done ? 'Ouvrir le détail' : `Ajouter ${amount(habit, habit.step)}`}`,
+      onpointerdown: (e) => {
+        if (e.button) return;
+        held = false;
+        from = [e.clientX, e.clientY];
+        release();
+        timer = setTimeout(() => { held = true; open(); }, 500);
+      },
+      onpointermove: (e) => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 10) release(); },
+      onpointerup: release, onpointercancel: release, onpointerleave: release,
+      oncontextmenu: (e) => e.preventDefault(),
+      onclick: (e) => {
+        release();
+        if (held && e.detail) return; // fin d'un appui long
+        if (done) open(); else note(habit, day);
+      },
+    },
+      h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
+        status ? h('span', { class: `dot ${status.color}` }) : null),
+      h('span', { class: 'name' }, habit.name),
+      h('span', { class: 'sub' }, sub)),
+    // L'appui long n'existe ni au clavier ni avec VoiceOver.
+    h('button', { class: 'details', 'data-key': `details-${habit.id}`, onclick: open }, `Détail : ${habit.name}`));
+}
+
 function sharedLine(habit, day) {
   if (!habit.shared || !session) return null;
-  if (c.isCommon(habit)) {
-    const done = contributions(habit).map((m) => [m.name, c.periodTotal(habit, m.totals, day)]).filter(([, n]) => n > 0);
-    return h('p', { class: 'shared' }, `Commune · ${done.map(([name, n]) => `${name} : ${fmt(n)}`).join(' · ') || 'pas encore fait'}`);
-  }
   const others = c.memberTotals(state, habit).map((m) => `${m.name} : ${fmt(c.periodTotal(habit, m.totals, day))}`);
   return h('p', { class: 'shared' }, `Partagée${others.length ? ` · ${others.join(' · ')}` : ''}`);
 }

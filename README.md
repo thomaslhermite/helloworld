@@ -42,6 +42,8 @@ est visible par les autres membres.
 L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle habitude** en bas de liste pour en créer une.
 Un point de couleur indique où en est l'objectif : **vert** c'est fait, **orange** à faire sur la période en cours,
 **rouge** la période précédente a été manquée et ce n'est toujours pas fait (ou le maximum est dépassé).
+Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **appui long** ouvre l'historique et les réglages
+(toucher une tuile déjà faite aussi, pour ne pas la compter deux fois).
 Deux catégories : **Récurrent** (tâches de la maison…) et **Autres habitudes**, au choix dans le réglage de l'habitude,
 tout comme la fréquence : quotidienne, hebdomadaire ou mensuelle.
 Toucher une habitude ouvre son historique et ses réglages (modifier, archiver, déplacer).
