@@ -51,7 +51,7 @@ Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **a
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur
 « Réduire les animations »).
 Deux catégories : **Récurrent** (tâches de la maison…) et **Autres habitudes**, au choix dans le réglage de l'habitude,
-tout comme la fréquence : quotidienne, hebdomadaire ou mensuelle.
+tout comme la fréquence : quotidienne, hebdomadaire, mensuelle ou trimestrielle (comptée dans l'anneau « 30 jours », mais sur 90 jours).
 Toucher une habitude ouvre son historique et ses réglages (modifier, déplacer, supprimer ; archiver se trouve dans « Modifier »).
 Seule la personne qui a créé une habitude peut la modifier ou la supprimer.
 Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et la quantité.

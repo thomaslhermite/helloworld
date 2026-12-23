@@ -132,7 +132,7 @@ function relativeDay(day) {
 const goalText = (habit) => habit.goal == null
   ? 'Sans objectif'
   : `${habit.direction === 'max' ? 'Au plus' : 'Au moins'} ${amount(habit, habit.goal)} par ${c.PERIODS[habit.period]}`;
-const PERIOD_NOW = { day: 'ce jour', week: 'cette semaine', month: 'ce mois' };
+const PERIOD_NOW = { day: 'ce jour', week: 'cette semaine', month: 'ce mois', quarter: 'ce trimestre' };
 function progressText(habit, total) {
   if (habit.goal == null) return `${amount(habit, total)} ${PERIOD_NOW[habit.period]}`;
   const base = `${fmt(total)} / ${habit.direction === 'max' ? 'max ' : ''}${amount(habit, habit.goal)} ${PERIOD_NOW[habit.period]}`;
@@ -204,18 +204,18 @@ function goTo(id) {
 const GAUGE_NAMES = { day: ['Aujourd’hui', 'Quotidien'], week: ['7 jours', 'Hebdo'], month: ['30 jours', 'Mensuel'] };
 
 // Le détail d'un rond : ce qui est fait, par qui, et ce qui ne l'est pas. Lecture seule, comme celui du curseur.
-function openGauge({ period, from, items, done, total }) {
+function openGauge({ period, items, done, total }) {
   const today = c.dayKey();
-  const by = (habit) => {
+  const by = (habit, from) => {
     if (!session) return null;
     const names = c.isCommon(habit) ? contributions(habit).filter((m) => c.sumRange(m.totals, from, today) > 0).map((m) => m.name) : ['Vous'];
     return `par ${names.map((n) => (n === 'Vous' ? 'vous' : n)).join(' et ')}`;
   };
-  const line = ({ habit, total: sum, done: ok }) => {
+  const line = ({ habit, from, total: sum, done: ok }) => {
     const late = !ok && statusOf(habit, totalsOf(state, habit), today)?.color === 'late';
     return h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
       h('span', { class: 'grow' }, h('strong', null, habit.name),
-        h('span', { class: 'sub' }, ok ? by(habit) : `${fmt(sum)} / ${amount(habit, habit.goal)}${late ? ' · en retard' : ''}`)),
+        h('span', { class: 'sub' }, habit.period === 'quarter' && 'Sur 3 mois · ', ok ? by(habit, from) : `${fmt(sum)} / ${amount(habit, habit.goal)}${late ? ' · en retard' : ''}`)),
       h('span', { class: `dot ${ok ? 'ok' : late ? 'late' : 'todo'}`, 'aria-hidden': 'true' }));
   };
   const section = (title, list) => (list.length ? [h('h3', null, title), h('div', { class: 'card list' }, ...list.map(line))] : []);
@@ -313,7 +313,7 @@ const IDEAS = [
   { name: 'Façades de la cuisine', emoji: '🧼', recurring: true, shared: true, period: 'month', effort: 5 },
   { name: 'Four et micro-ondes', emoji: '🔥', recurring: true, shared: true, period: 'month', effort: 8 },
   { name: 'Nettoyer le lave-vaisselle', emoji: '💦', recurring: true, shared: true, period: 'month', effort: 3 },
-  { name: 'Faire les vitres', emoji: '🪟', recurring: true, shared: true, period: 'month', effort: 8 },
+  { name: 'Faire les vitres', emoji: '🪟', recurring: true, shared: true, period: 'quarter', effort: 8 },
 ];
 
 function habitsScreen() {
@@ -358,7 +358,7 @@ function statusOf(habit, totals, day) {
   return status && {
     done: { color: 'ok', label: habit.direction === 'max' ? 'Respecté' : 'Fait' },
     todo: { color: 'todo', label: 'À faire' },
-    late: { color: 'late', label: `Pas fait ${{ day: 'hier', week: 'la semaine dernière', month: 'le mois dernier' }[habit.period]}` },
+    late: { color: 'late', label: `Pas fait ${{ day: 'hier', week: 'la semaine dernière', month: 'le mois dernier', quarter: 'le trimestre dernier' }[habit.period]}` },
     missed: { color: 'late', label: 'Pas fait' },
     over: { color: 'late', label: 'Dépassé' },
   }[status];
@@ -424,7 +424,7 @@ function note(habit, day) {
 const EFFORT_NAMES = { 1: 'Facile', 3: 'Moyen', 5: 'Difficile', 8: 'Très difficile' };
 const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true' }, ...c.EFFORTS.map((x) => h('i', { class: x <= effort && 'on' })));
 
-const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel' };
+const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestriel' };
 // Récurrentes : une tuile chacune. Toucher note l'habitude ; un appui long, ou toucher une tuile déjà faite, ouvre le détail.
 function habitTile(habit, day) {
   const totals = totalsOf(state, habit);
@@ -624,7 +624,7 @@ function editHabit(habit, preset) {
         field('Nom', h('input', { name: 'name', value: v.name, maxlength: 60, autocomplete: 'off', placeholder: 'Boire de l’eau' }))),
       h('div', { class: 'pair' },
         field('Catégorie', category),
-        field('Fréquence', select('period', { day: 'Quotidien', week: 'Hebdomadaire', month: 'Mensuel' }, v.period))),
+        field('Fréquence', select('period', { day: 'Quotidien', week: 'Hebdomadaire', month: 'Mensuel', quarter: 'Trimestriel' }, v.period))),
       effort,
       h('div', { class: 'pair' },
         field('Unité', h('input', { name: 'unit', value: v.unit, maxlength: 20, autocomplete: 'off', autocapitalize: 'none', placeholder: 'fois' })),
@@ -715,7 +715,7 @@ function openHabit(id, day) {
       stat(amount(habit, s.perDay), s.span === 1 ? 'en moyenne par jour' : `par jour en moyenne (${s.span} j)`),
       stat(`${s.active} / ${s.span}`, 'jours avec saisie'),
       s.streak == null ? stat(lastText, 'dernière saisie') : stat(plural(s.streak, c.PERIODS[habit.period]), 'd’affilée dans l’objectif')),
-    h('h2', null, { day: '14 derniers jours', week: '12 dernières semaines', month: '12 derniers mois' }[habit.period]),
+    h('h2', null, { day: '14 derniers jours', week: '12 dernières semaines', month: '12 derniers mois', quarter: '12 derniers trimestres' }[habit.period]),
     h('div', { class: `col${habit.color}` }, ...chart(habit, totals, today)),
     ...(others.length ? [h('h2', null, 'Mon/ma partenaire'), h('div', { class: 'stats' }, ...others.map((m) => {
       const o = c.stats(habit, m.totals, today);
@@ -739,7 +739,8 @@ function chart(habit, totals, today) {
   const top = Math.max(1e-9, habit.goal ?? 0, ...rows.map((r) => r.total)) * 1.05;
   const label = (r) => habit.period === 'day' ? relativeDay(r.start)
     : habit.period === 'week' ? `Du ${short(r.start)} au ${short(r.end)}`
-      : dateText(r.start, { month: 'long', year: 'numeric' });
+      : habit.period === 'quarter' ? `De ${dateText(r.start, { month: 'long' })} à ${dateText(r.end, { month: 'long', year: 'numeric' })}`
+        : dateText(r.start, { month: 'long', year: 'numeric' });
   const text = (r) => `${label(r)} : ${amount(habit, r.total)}`;
   const readout = h('p', { class: 'readout muted' });
   const bars = rows.map((r) => h('button', {

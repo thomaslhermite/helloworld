@@ -13,6 +13,8 @@ test('périodes : semaine du lundi, fin de mois, changements d’heure', () => {
   assert.equal(c.periodEnd('2026-03-01', 'week'), '2026-03-01');
   assert.equal(c.periodEnd('2028-02-10', 'month'), '2028-02-29');
   assert.equal(c.periodEnd('2026-01-31', 'month'), '2026-01-31');
+  assert.deepEqual(['2026-01-01', '2026-03-31', '2026-05-20', '2026-12-23'].map((d) => [c.periodStart(d, 'quarter'), c.periodEnd(d, 'quarter')]),
+    [['2026-01-01', '2026-03-31'], ['2026-01-01', '2026-03-31'], ['2026-04-01', '2026-06-30'], ['2026-10-01', '2026-12-31']]);
   assert.equal(c.addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(c.daysBetween('2026-03-28', '2026-03-30'), 2);
 });
@@ -159,6 +161,11 @@ test('accueil : avancement par fréquence, sur des jours glissants', () => {
   assert.deepEqual(c.progress(s, '2026-03-10')[0].items.map((x) => [x.habit.id, x.total, x.done]), [['j1', 1, true], ['j2', 1, false]]);
   c.addEntry(s, 'm', '2026-02-09', 1);
   assert.deepEqual(now(), ['1/2', '1/1', '1/1']);
+  add('vitres', { period: 'quarter' }); // avec les mensuelles, mais sur 90 jours
+  c.addEntry(s, 'vitres', '2025-12-10', 1);
+  assert.equal(now()[2], '1/2');
+  c.addEntry(s, 'vitres', '2025-12-11', 1);
+  assert.equal(now()[2], '2/2');
 });
 
 test('accueil : qui a fait quoi, habitudes communes seulement', () => {

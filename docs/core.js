@@ -1,12 +1,12 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
-export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois' };
+export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
 export const COLOR_COUNT = 8;
 export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 6;
+const SCHEMA = 7;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule.
@@ -34,12 +34,14 @@ export const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 86
 export function periodStart(key, period) {
   if (period === 'week') return addDays(key, -((parseDay(key).getDay() + 6) % 7)); // lundi
   if (period === 'month') return key.slice(0, 8) + '01';
+  if (period === 'quarter') return `${key.slice(0, 5)}${pad(Math.floor((Number(key.slice(5, 7)) - 1) / 3) * 3 + 1)}-01`;
   return key;
 }
 export function periodEnd(key, period) {
   const start = periodStart(key, period);
   if (period === 'week') return addDays(start, 6);
   if (period === 'month') return addDays(periodStart(addDays(start, 31), 'month'), -1);
+  if (period === 'quarter') return addDays(periodStart(addDays(start, 95), 'quarter'), -1);
   return start;
 }
 
@@ -265,16 +267,17 @@ export function visibleTodos(state) {
 
 // Avancement par fréquence, sur des jours glissants : combien d'habitudes ont atteint leur objectif.
 // Les « au plus » n'y sont pas : il n'y a rien à faire pour elles.
+// Une habitude trimestrielle est comptée avec les mensuelles, mais sur 90 jours.
 export const GAUGES = { day: 1, week: 7, month: 30 };
 export function progress(state, today, totalsOf = countedTotals) {
   const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
   return Object.entries(GAUGES).map(([period, days]) => {
-    const from = addDays(today, 1 - days);
-    const items = habits.filter((x) => x.period === period).map((habit) => {
+    const items = habits.filter((x) => x.period === period || (period === 'month' && x.period === 'quarter')).map((habit) => {
+      const from = addDays(today, 1 - (habit.period === 'quarter' ? 90 : days));
       const total = sumRange(totalsOf(state, habit), from, today);
-      return { habit, total, done: total >= habit.goal };
+      return { habit, from, total, done: total >= habit.goal };
     });
-    return { period, from, items, done: items.filter((x) => x.done).length, total: items.length };
+    return { period, items, done: items.filter((x) => x.done).length, total: items.length };
   });
 }
 
