@@ -87,6 +87,13 @@ export const goalMet = (habit, total) =>
 export const firstDay = (habit, totals) =>
   [...totals.keys()].reduce((a, b) => (b < a ? b : a), habit.createdDay);
 
+// Jours écoulés, à `day`, depuis la dernière fois ; null si elle n'a encore jamais été faite.
+export function daysSince(totals, day) {
+  let last = '';
+  for (const [d, v] of totals) if (v > 0 && d <= day && d > last) last = d;
+  return last ? daysBetween(last, day) : null;
+}
+
 // Où en est l'objectif de la période qui contient `day` : 'done' (vert), 'todo' (orange), et en rouge
 // 'late' (période précédente manquée, celle-ci pas encore faite), 'missed' (période finie sans l'avoir fait)
 // ou 'over' (maximum dépassé). null sans objectif, ou avant la création de l'habitude.

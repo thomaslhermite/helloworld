@@ -415,3 +415,8 @@ test('série 50-50 : entre 40 et 60, soirs vides ignorés', () => {
   evenings();
   assert.deepEqual(look(), [0, 0]);
 });
+
+test('jours depuis la dernière fois', () => {
+  const totals = T({ '2026-03-01': 1, '2026-03-05': 2, '2026-03-07': 0, '2026-03-20': 1 });
+  assert.deepEqual(['2026-02-28', '2026-03-01', '2026-03-04', '2026-03-08', '2026-03-20'].map((d) => c.daysSince(totals, d)), [null, 0, 3, 3, 0]);
+});

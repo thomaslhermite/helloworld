@@ -169,19 +169,18 @@ h1 { padding-right: 44px; }
 .todo { --s: var(--todo); --dot: #f08c00; }
 .late { --s: var(--late); }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.tile-box { position: relative; display: grid; }
+.tile-box { position: relative; display: grid; min-width: 0; }
 .tile {
   display: flex; flex-direction: column; gap: 4px; min-height: 112px; padding: 10px; text-align: left;
   background: var(--card); border: 2px solid var(--muted); border-radius: 16px; line-height: 1.2;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
 }
-.tile.week { border-style: dashed; }
-.tile.quarter { border-style: dotted; border-width: 3px; }
-.tile.month { border-style: double; border-width: 6px; padding: 6px; }
 .tile.done { background: transparent; border-color: var(--line); }
 .tile.done .big { opacity: .6; }
 .tile:active { transform: scale(.97); }
-.tile .top { display: flex; justify-content: space-between; }
+.tile .top { display: flex; justify-content: space-between; align-items: flex-start; }
+.tile .every { padding: 3px 7px; border-radius: 9px; background: var(--track); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.tile-box > .dot { position: absolute; top: -5px; right: -5px; pointer-events: none; box-shadow: 0 0 0 2px var(--bg); }
 .tile .big { font-size: 27px; line-height: 1.1; }
 .tile .name { font-size: 15px; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
 .tile .sub { font-size: 13px; margin-top: auto; overflow-wrap: anywhere; }
@@ -366,3 +365,4 @@ a { color: var(--accent); }
 .legend { margin: 9px 0 12px; font-size: 13px; }
 .joker-row { padding-top: 12px; border-top: 1px solid var(--line); }
 @media (max-width: 350px) { .streaks { gap: 9px; padding: 10px; font-size: 13px; } }
+@media (max-width: 350px) { .tile .every { margin-right: -4px; padding: 3px 5px; } }

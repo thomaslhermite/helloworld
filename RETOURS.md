@@ -24,4 +24,5 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 16 | 23/12 | 💡 | Accueil | La série 50-50 : soirs d'affilée où le curseur reste entre 40 et 60. | En ligne |
 | 17 | 23/12 | 💡 | Accueil | Des jokers, utilisés tout seuls, pour qu'un jour manqué n'éteigne pas la flamme. | En ligne |
 | 18 | 23/12 | 🎨 | Habitudes | Toucher rapidement une tuile déjà faite n'ouvre plus la fiche : seul l'appui long l'ouvre. | Développé, à publier |
-| 19 | 23/12 | 🎨 | Habitudes | Le contour des tuiles (trait, tirets, double, points) n'indique pas clairement la fréquence. | Visuels proposés |
+| 19 | 23/12 | 🎨 | Habitudes | Le contour des tuiles (trait, tirets, double, points) n'indique pas clairement la fréquence. | Développé, à publier |
+| 20 | 23/12 | 💡 | Habitudes | En bas de chaque tuile, le nombre de jours depuis la dernière fois que la tâche a été faite. | Développé, à publier |

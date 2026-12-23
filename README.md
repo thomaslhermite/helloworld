@@ -63,6 +63,7 @@ Un point de couleur indique où en est l'objectif : **vert** c'est fait, **orang
 **rouge** la période précédente a été manquée et ce n'est toujours pas fait (ou le maximum est dépassé).
 Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **appui long** ouvre l'historique et les réglages
 (toucher une tuile déjà faite ne fait rien, pour ne pas la compter deux fois).
+L'étiquette donne la fréquence (1, 7, 30 ou 90 jours) ; en bas, les jours écoulés depuis la dernière fois, par l'un ou l'autre.
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur
 « Réduire les animations »).
 Chaque catégorie, et « Tous » affiché à l'ouverture, montre ce qui reste à faire (les retards d'abord), puis ce qui est fait. Le champ de filtre cherche dans
