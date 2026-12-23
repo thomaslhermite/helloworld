@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../docs/core.js';
-import { lastEvening, missingEvenings, nextEvening } from '../src/evenings.js';
+import { lastEvening, missingEvenings, nextEvening, nextTime } from '../src/evenings.js';
+import { cursorMessage, decode64, encode64, encrypt, goodEndpoint, urgentMessages } from '../src/push.js';
 
 const habit = (o = {}) => ({
   id: 'h', name: 'Test', emoji: '', unit: '', step: 1, goal: 2, direction: 'min',
@@ -346,4 +347,33 @@ test('filtre : accents, majuscules, plusieurs mots', () => {
 test('mois suivants : fin de mois et changement d’année', () => {
   assert.deepEqual([['2026-12-23', 1], ['2026-12-23', 3], ['2027-01-31', 1], ['2027-11-30', 3]].map(([d, n]) => c.addMonths(d, n)),
     ['2027-01-23', '2027-03-23', '2027-02-28', '2028-02-29']);
+});
+
+test('notifications : heure de Paris, changements d’heure compris', () => {
+  const next = (now, time) => new Date(nextTime(Date.parse(now), time)).toISOString().slice(0, 16);
+  assert.deepEqual([next('2026-12-24T06:59:00Z', '08:00'), next('2026-12-24T07:00:00Z', '08:00'), next('2026-07-01T05:00:00Z', '21:30'),
+    next('2026-03-28T12:00:00Z', '08:00'), next('2026-10-24T12:00:00Z', '08:00'), next('2026-03-28T12:00:00Z', '02:30')],
+  ['2026-12-24T07:00', '2026-12-25T07:00', '2026-07-01T19:30', '2026-03-29T06:00', '2026-10-25T07:00', '2026-03-29T01:30']);
+});
+
+test('notifications : chiffrement conforme à l’exemple officiel (RFC 8291)', async () => {
+  const pub = decode64('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8');
+  const jwk = { kty: 'EC', crv: 'P-256', x: encode64(pub.slice(1, 33)), y: encode64(pub.slice(33)), ext: true };
+  const key = (k, use) => crypto.subtle.importKey('jwk', k, { name: 'ECDH', namedCurve: 'P-256' }, true, use);
+  const pair = { publicKey: await key(jwk, []), privateKey: await key({ ...jwk, d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' }, ['deriveBits']) };
+  const out = await encrypt('When I grow up, I want to be a watermelon',
+    { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+    { pair, salt: decode64('DGv6ra1nlYgDCS1FRnbzlw') });
+  assert.equal(encode64(out), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+});
+
+test('notifications : textes et adresses acceptées', () => {
+  const say = (a, b) => { const m = cursorMessage([{ name: 'Anne', points: a }, { name: 'Zoé', points: b }]); return `${m.title} | ${m.body}`; };
+  assert.deepEqual([say(34, 29), say(5, 5), say(0, 0), say(1, 9), say(6, 4)], [
+    'Curseur : 54-46 | Anne 34 points, Zoé 29. Presque 50-50, belle équipe ! 💪', 'Curseur : 50-50 | Anne 5 points, Zoé 5. Pile 50-50, bravo à vous deux ! 🎉',
+    'Curseur : 50-50 | Pas encore de points sur 7 jours. Demain est un autre jour 🙂', 'Curseur : 10-90 | Anne 1 point, Zoé 9. Grosse semaine pour Zoé, merci 💛',
+    'Curseur : 60-40 | Anne 6 points, Zoé 4. Vous êtes tout près de l’équilibre 🙂']);
+  assert.deepEqual(urgentMessages([{ id: 'a', text: 'Plombier', urgent: true }, { id: 'b', text: 'Livre', urgent: false }]).map((m) => m.body), ['Plombier']);
+  assert.deepEqual(['https://web.push.apple.com/abc', 'https://web.push.apple.com.pirate.fr/x', 'http://web.push.apple.com/x', 'https://127.0.0.1/x', 'https://web.push.apple.com:8443/x', 'x'].map((u) => goodEndpoint(u)),
+    [true, false, false, false, false, false]);
 });

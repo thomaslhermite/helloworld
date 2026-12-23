@@ -19,6 +19,8 @@ const MESSAGES = {
   bad_recovery: 'E-mail ou code de secours incorrect.',
   couple_full: 'Vos deux comptes sont déjà reliés.',
   forbidden: 'Votre compte ne permet pas d’inviter d’autres couples.',
+  bad_push: 'Ce téléphone ne permet pas d’activer les notifications.',
+  push_failed: 'La notification n’est pas partie. Désactivez puis réactivez les notifications.',
   rate_limit: 'Trop d’essais. Réessayez dans un quart d’heure.',
 };
 

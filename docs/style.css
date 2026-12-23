@@ -339,3 +339,14 @@ a { color: var(--accent); }
 .group:first-child { margin-top: 4px; }
 .group small { font-size: 14px; font-weight: 500; color: var(--muted); }
 .ends { margin: 8px 0 0; }
+.push-row { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.push-switch, .push-time { display: flex; align-items: center; gap: 12px; }
+.push-switch strong, .push-switch .sub { display: block; }
+.push-switch input { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 52px; height: 32px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 16px; background: var(--muted); }
+.push-switch input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; }
+.push-switch input:checked { background: var(--accent); }
+.push-switch input:checked::after { left: 23px; }
+.push-time { justify-content: space-between; margin-top: 10px; color: var(--muted); }
+.push-time input { width: auto; min-width: 104px; }
+.push .btn { margin-top: 14px; }
+.push .link { margin-top: 12px; }

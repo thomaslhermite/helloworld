@@ -18,4 +18,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 10 | 23/12 | 💡 | Habitudes | Une catégorie « Tous », affichée par défaut. | Développé, à publier |
 | 11 | 23/12 | 💡 | Habitudes | Un champ de filtre pour retrouver une habitude facilement. | Développé, à publier |
 | 12 | 23/12 | 💡 | Défis | La durée est choisie par la personne qui lance le défi : 1 semaine, 1 mois ou 1 trimestre. | Développé, à publier |
-| 13 | 23/12 | 💡 | Paramètres | Notifications à configurer dans les paramètres. Une par action urgente, le matin (8 h par défaut, heure réglable). Un récapitulatif du curseur, le soir (21 h par défaut, heure réglable). | Visuels proposés |
+| 13 | 23/12 | 💡 | Paramètres | Notifications à configurer dans les paramètres. Une par action urgente, le matin (8 h par défaut, heure réglable). Un récapitulatif du curseur, le soir (21 h par défaut, heure réglable). | Développé, à publier |

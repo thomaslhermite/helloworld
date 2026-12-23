@@ -30,6 +30,9 @@ Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ou
 
 La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
+**Notifications**, à activer sur chaque téléphone (iOS 16.4, app installée) : une par action urgente le matin (8 h), le curseur le soir (21 h) ;
+interrupteurs et heures réglables, heure de Paris. Elles s'arrêtent à la déconnexion. La clé d'envoi est créée par le serveur dans sa base.
+
 ## Accueil
 
 - **Urgent** : les tâches marquées **Urgente**, jusqu'à leur suppression.

@@ -2,8 +2,9 @@
 // (Durable Object). Un compte appartient à un couple de deux personnes au plus ; rien ne
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
-import { COMMON, KINDS, addDays, emptyState, normalize, receive } from '../docs/core.js';
-import { KEPT, lastEvening, missingEvenings, nextEvening } from './evenings.js';
+import { COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
+import { KEPT, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
+import { cursorMessage, goodEndpoint, newServerKey, send, urgentMessages } from './push.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
@@ -64,6 +65,10 @@ export class Store extends DurableObject {
       CREATE INDEX IF NOT EXISTS challenges_rev ON challenges (user_id, rev);
       CREATE TABLE IF NOT EXISTS evenings (
         couple TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL, points REAL NOT NULL, PRIMARY KEY (couple, day, user_id));
+      CREATE TABLE IF NOT EXISTS push (
+        endpoint TEXT PRIMARY KEY, token TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+        urgent INTEGER NOT NULL, urgent_at TEXT NOT NULL, urgent_sent TEXT NOT NULL,
+        cursor INTEGER NOT NULL, cursor_at TEXT NOT NULL, cursor_sent TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS todos_rev ON todos (user_id, rev);
       CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
       CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);
@@ -79,7 +84,7 @@ export class Store extends DurableObject {
     });
   }
 
-  // Chaque soir à 23 h. Un soir manqué est rattrapé au réveil suivant.
+  // Réveil : le curseur à 23 h (un soir manqué est rattrapé au réveil suivant) et les notifications à l'heure de chacun.
   async alarm() {
     const evening = lastEvening(Date.now());
     for (const { couple } of this.rows('SELECT couple FROM users GROUP BY couple HAVING COUNT(*) = ?', COUPLE)) {
@@ -89,18 +94,99 @@ export class Store extends DurableObject {
         console.error('soir non enregistré', e); // les autres couples ne doivent pas en pâtir
       }
     }
-    await this.ctx.storage.setAlarm(nextEvening(Date.now()));
+    try {
+      await this.notifyAll(Date.now());
+    } catch (e) {
+      console.error('notifications', e);
+    }
+    await this.schedule();
+  }
+  async schedule() {
+    const now = Date.now();
+    const times = this.rows('SELECT urgent, urgent_at, cursor, cursor_at FROM push')
+      .flatMap((p) => [p.urgent && p.urgent_at, p.cursor && p.cursor_at].filter(Boolean));
+    await this.ctx.storage.setAlarm(Math.min(nextEvening(now), ...[...new Set(times)].map((time) => nextTime(now, time))));
   }
   recordEvenings(couple, evening) {
     const [user] = this.rows('SELECT id, name, couple FROM users WHERE couple = ? ORDER BY id', couple);
     const last = this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', couple)[0].day;
     if (last >= evening) return;
-    // Le même calcul que dans l'app, à partir de ce qu'elle recevrait.
-    const all = Object.fromEntries(KINDS.map((table) => [table, this.itemsOf(user, table)]));
-    const state = { ...receive(emptyState(), emptyState(), { ...all, cursor: 0, shared: this.sharedView(user, '') }), me: user.id };
-    for (const { day, points } of missingEvenings(state, last, evening)) {
+    for (const { day, points } of missingEvenings(this.stateOf(user), last, evening)) {
       for (const [id, n] of points) this.sql.exec('INSERT OR REPLACE INTO evenings VALUES (?, ?, ?, ?)', couple, day, id, n);
     }
+  }
+
+  // Ce que verrait l'app de `user` : les calculs du serveur sont ainsi les mêmes que les siens.
+  stateOf(user) {
+    const all = Object.fromEntries(KINDS.map((table) => [table, this.itemsOf(user, table)]));
+    return { ...receive(emptyState(), emptyState(), { ...all, cursor: 0, shared: this.sharedView(user, '') }), me: user.id };
+  }
+
+  // --- Notifications : un abonnement par téléphone, lié à sa session. Se déconnecter les arrête. ---
+
+  async notifyAll(now) {
+    this.sql.exec('DELETE FROM push WHERE token NOT IN (SELECT token FROM sessions WHERE expires > ?)', now);
+    const day = parisDay(now);
+    // Au plus une heure de retard : au-delà, mieux vaut se taire jusqu'au lendemain.
+    const due = (on, time, sent) => on && sent !== day && now >= parisAt(day, time) && now - parisAt(day, time) < 3600000;
+    const work = [];
+    for (const p of this.rows('SELECT push.*, users.id, users.name, users.couple FROM push JOIN sessions USING (token) JOIN users ON users.id = user_id')) {
+      const urgent = due(p.urgent, p.urgent_at, p.urgent_sent), cursor = due(p.cursor, p.cursor_at, p.cursor_sent);
+      if (!urgent && !cursor) continue;
+      const state = this.stateOf(p);
+      const messages = urgent ? urgentMessages(visibleTodos(state)) : [];
+      const people = cursor ? shares(state, p.name, addDays(day, -6), day) : [];
+      if (people.length === COUPLE) messages.push(cursorMessage(people));
+      // Noté avant l'envoi : plutôt une notification perdue qu'une reçue deux fois.
+      if (urgent) this.sql.exec('UPDATE push SET urgent_sent = ? WHERE endpoint = ?', day, p.endpoint);
+      if (cursor) this.sql.exec('UPDATE push SET cursor_sent = ? WHERE endpoint = ?', day, p.endpoint);
+      work.push(...messages.map((m) => this.notify(p, m)));
+    }
+    await Promise.all(work);
+  }
+  async notify(subscription, message) {
+    try {
+      const status = await send(subscription, message, await this.serverKey());
+      if (status === 404 || status === 410) this.sql.exec('DELETE FROM push WHERE endpoint = ?', subscription.endpoint);
+      if (status >= 400) console.error('notification refusée', status);
+      return status < 300;
+    } catch (e) {
+      console.error('notification non envoyée', e);
+      return false;
+    }
+  }
+  serverKey(origin) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const [row] = this.rows("SELECT value FROM meta WHERE key = 'push'");
+      if (row) return JSON.parse(row.value);
+      const key = { ...await newServerKey(), contact: origin };
+      this.sql.exec("INSERT INTO meta VALUES ('push', ?)", JSON.stringify(key));
+      return key;
+    });
+  }
+
+  // Lire (sans `settings`), enregistrer ou essayer les réglages de ce téléphone.
+  async push(user, token, { endpoint, p256dh, auth, settings, test }, origin) {
+    const key = await this.serverKey(origin);
+    const mine = () => this.rows('SELECT * FROM push WHERE endpoint = ? AND token = ?', String(endpoint ?? ''), token)[0];
+    if (settings) {
+      const { urgent, urgentAt, cursor, cursorAt } = settings;
+      if (!goodEndpoint(String(endpoint ?? ''), this.env.PUSH_TEST) || !/^[\w-]{87}$/.test(p256dh) || !/^[\w-]{22}$/.test(auth)
+        || ![urgentAt, cursorAt].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return json({ error: 'bad_push' }, 400);
+      const now = Date.now(), day = parisDay(now), old = mine();
+      // Une heure déjà passée aujourd'hui commence demain ; une heure inchangée garde ce qui a été envoyé.
+      const sent = (time, before, was) => (before === time ? was : now >= parisAt(day, time) ? day : '');
+      this.sql.exec('INSERT OR REPLACE INTO push VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', endpoint, token, p256dh, auth,
+        urgent ? 1 : 0, urgentAt, sent(urgentAt, old?.urgent_at, old?.urgent_sent), cursor ? 1 : 0, cursorAt, sent(cursorAt, old?.cursor_at, old?.cursor_sent));
+      await this.schedule();
+    }
+    const p = mine();
+    if (test) {
+      if (this.blocked(`push:${user.id}`, 10)) return json({ error: 'rate_limit' }, 429);
+      this.failed(`push:${user.id}`);
+      if (!p || !await this.notify(p, { title: '50-50 Family', body: 'Les notifications fonctionnent 🎉', tag: 'essai' })) return json({ error: 'push_failed' }, 502);
+    }
+    return json({ key: key.publicKey, settings: p ? { urgent: !!p.urgent, urgentAt: p.urgent_at, cursor: !!p.cursor, cursorAt: p.cursor_at } : null });
   }
 
   // Avant les couples, une installation = un foyer. Les comptes existants restent reliés entre eux
@@ -163,6 +249,7 @@ export class Store extends DurableObject {
       if (route === 'recovery') return json({ recovery: await this.newRecovery(user.id) });
       return this.deleteAccount(user);
     }
+    if (route === 'push') return this.push(user, tokenHash, body, new URL(request.url).origin);
     if (route === 'sync') return this.sync(user, body);
     return json({ error: 'not_found' }, 404);
   }

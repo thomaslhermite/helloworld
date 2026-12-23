@@ -714,6 +714,106 @@ function sharedLine(habit, day) {
 }
 const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'votre partenaire';
 
+// --- Notifications de ce téléphone ---
+const PUSH_DEFAULTS = { urgent: true, urgentAt: '08:00', cursor: true, cursorAt: '21:00' };
+let push = null; // { user, key, subscription, settings } une fois lu sur le serveur
+let pushError = '';
+let pushTimer;
+
+const pushKeys = (sub) => { const { endpoint, keys } = sub.toJSON(); return { endpoint, ...keys }; };
+const redrawPush = () => { if (tab === 'account') main.querySelector('.push')?.replaceWith(pushCard()); };
+
+async function loadPush() {
+  const user = session.userId;
+  push = { user };
+  pushError = '';
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    const { key, settings } = await api('push', subscription ? { endpoint: subscription.endpoint } : {});
+    push = { user, registration, subscription, key, settings };
+  } catch (e) {
+    push = { user, failed: true };
+    pushError = e.message;
+  }
+  redrawPush();
+}
+async function savePush(settings) {
+  pushError = '';
+  try {
+    await api('push', { ...pushKeys(push.subscription), settings });
+    push.settings = settings;
+  } catch (e) {
+    pushError = e.message;
+    redrawPush();
+  }
+}
+async function enablePush(e) {
+  e.currentTarget.disabled = true;
+  pushError = '';
+  try {
+    if (await Notification.requestPermission() === 'granted') {
+      const key = Uint8Array.from(atob(push.key.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0));
+      push.subscription ??= await push.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await savePush({ ...PUSH_DEFAULTS });
+    }
+  } catch {
+    pushError = 'L’activation n’a pas abouti. Réessayez.';
+  }
+  redrawPush();
+}
+async function disablePush() {
+  try {
+    await push.subscription.unsubscribe();
+    push = null;
+  } catch {
+    pushError = 'La désactivation n’a pas abouti. Réessayez.';
+  }
+  redrawPush();
+}
+
+function pushCard() {
+  const card = (...content) => h('div', { class: 'card push' }, h('strong', null, 'Notifications'), ...content,
+    pushError ? h('p', { class: 'error', role: 'alert' }, pushError) : null);
+  const text = (t) => h('p', { class: 'muted' }, t);
+  if (!('PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator)) {
+    return card(text('Sur iPhone, elles demandent iOS 16.4 ou plus récent, et l’app installée sur l’écran d’accueil puis ouverte par son icône.'));
+  }
+  if (Notification.permission === 'denied') return card(text('Elles sont bloquées sur ce téléphone. Autorisez-les dans Réglages > Notifications > 50-50 Family, puis rouvrez l’app.'));
+  if (push?.user !== session.userId) loadPush();
+  if (push.failed) return card(h('button', { class: 'btn', onclick: () => { push = null; redrawPush(); } }, 'Réessayer'));
+  if (!push.key) return card(text('Un instant…'));
+  if (!push.settings || !push.subscription) {
+    return card(text('Les actions urgentes le matin, le curseur le soir. À activer sur chaque iPhone.'),
+      h('button', { class: 'btn primary', onclick: enablePush }, 'Activer les notifications'));
+  }
+  const settings = push.settings;
+  const choice = (name, title, detail) => {
+    const time = h('input', { type: 'time', value: settings[`${name}At`], 'aria-label': `Heure : ${title}`, onchange: () => {
+      if (!time.value) return void (time.value = settings[`${name}At`]);
+      settings[`${name}At`] = time.value.slice(0, 5);
+      // La molette de l'iPhone envoie chaque valeur traversée : attendre qu'elle s'arrête.
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(() => savePush(settings), 700);
+    } });
+    const hour = h('label', { class: 'push-time', hidden: !settings[name] }, h('span', null, 'Heure'), time);
+    return h('div', { class: 'push-row' },
+      h('label', { class: 'push-switch' }, h('span', { class: 'grow' }, h('strong', null, title), h('span', { class: 'sub' }, detail)),
+        h('input', { type: 'checkbox', role: 'switch', checked: settings[name], onchange: (e) => { settings[name] = e.target.checked; hour.hidden = !settings[name]; savePush(settings); } })),
+      hour);
+  };
+  return card(text('Sur ce téléphone. Chacun règle les siennes.'),
+    choice('urgent', 'Actions urgentes', 'Une notification par action, chaque matin'),
+    choice('cursor', 'Curseur du jour', 'Le point sur vos 7 derniers jours, chaque soir'),
+    h('button', { class: 'btn', onclick: async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      try { await api('push', { endpoint: push.subscription.endpoint, test: true }); toast('Essai envoyé'); } catch (x) { toast(x.message); }
+      button.disabled = false;
+    } }, 'Envoyer un essai'),
+    h('button', { class: 'link danger', onclick: disablePush }, 'Désactiver sur ce téléphone'));
+}
+
 function accountScreen() {
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   return [
@@ -723,6 +823,7 @@ function accountScreen() {
       h('p', { class: 'muted' }, 'Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». Faites-le avant de saisir vos habitudes : l’app installée a son propre stockage, et Safari peut effacer celui d’un site non visité pendant 7 jours.')),
     ...(session ? [emailCard(), coupleCard()] : []),
     h('div', { class: 'card' }, ...connectionCard()),
+    session && pushCard(),
     h('div', { class: 'card' },
       h('strong', null, 'Catégories d’habitudes'),
       h('p', { class: 'muted' }, c.categories(state).map((x) => x.name).join(', ')),
@@ -1612,6 +1713,7 @@ function forget(userId, withData) {
   state = load();
   syncStatus = '';
   expired = false;
+  push = null;
   render();
 }
 
@@ -1717,3 +1819,4 @@ else if (invitation && !state.shared.members.length) joinSheet(invitation);
 syncNow();
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'accueil' && !sheet.open) goTo('home'); });

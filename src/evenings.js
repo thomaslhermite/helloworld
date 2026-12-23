@@ -24,6 +24,19 @@ export function nextEvening(now) {
   return t;
 }
 
+// L'instant où il est `time` (« 08:00 ») à Paris ce jour-là. Si l'heure est sautée au printemps : une heure plus tard.
+const minutes = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export function parisAt(day, time) {
+  const utc = Date.parse(`${day}T${time}:00Z`);
+  return [utc - 2 * HOUR, utc - HOUR].find((t) => minutes.format(t) === time) ?? utc - HOUR;
+}
+export const parisDay = (now) => paris(now).day;
+export function nextTime(now, time) {
+  const today = parisDay(now);
+  const t = parisAt(today, time);
+  return t > now ? t : parisAt(addDays(today, 1), time);
+}
+
 // Les soirs à enregistrer après `last`, jusqu'à `evening` compris. Sans rien d'enregistré, les deux
 // derniers mois sont recalculés, à partir du premier soir où il y a des points.
 export function missingEvenings(state, last, evening) {
