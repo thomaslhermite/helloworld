@@ -716,7 +716,7 @@ const EFFORT_NAMES = { 1: 'Facile', 3: 'Moyen', 5: 'Difficile', 8: 'Très diffic
 const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true' }, ...c.EFFORTS.map((x) => h('i', { class: x <= effort && 'on' })));
 
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestre' };
-// Récurrentes : une tuile chacune. Toucher note l'habitude ; un appui long, ou toucher une tuile déjà faite, ouvre le détail.
+// Récurrentes : une tuile chacune. Toucher note l'habitude (sans effet si elle est déjà faite) ; un appui long ouvre le détail.
 function habitTile(habit, day) {
   const totals = totalsOf(state, habit);
   const total = c.periodTotal(habit, totals, day);
@@ -733,7 +733,8 @@ function habitTile(habit, day) {
   return h('div', { class: 'tile-box' },
     h('button', {
       class: `tile ${habit.period}${done ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
-      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${finished ? 'Ouvrir le détail' : `Ajouter ${amount(habit, habit.step)}`}`,
+      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${finished ? 'Déjà fait' : `Ajouter ${amount(habit, habit.step)}`}`,
+      'aria-disabled': finished ? 'true' : null,
       onpointerdown: (e) => {
         if (e.button) return;
         held = false;
@@ -747,8 +748,8 @@ function habitTile(habit, day) {
       onclick: (e) => {
         release();
         if (held && e.detail) return; // fin d'un appui long
-        if (justShifted()) return;
-        if (finished) open(); else changing(habit, day, () => note(habit, day));
+        if (finished || justShifted()) return; // déjà faite : seul l'appui long ouvre le détail
+        changing(habit, day, () => note(habit, day));
       },
     },
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),

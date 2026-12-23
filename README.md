@@ -62,7 +62,7 @@ L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle h
 Un point de couleur indique où en est l'objectif : **vert** c'est fait, **orange** à faire sur la période en cours,
 **rouge** la période précédente a été manquée et ce n'est toujours pas fait (ou le maximum est dépassé).
 Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **appui long** ouvre l'historique et les réglages
-(toucher une tuile déjà faite aussi, pour ne pas la compter deux fois).
+(toucher une tuile déjà faite ne fait rien, pour ne pas la compter deux fois).
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur
 « Réduire les animations »).
 Chaque catégorie, et « Tous » affiché à l'ouverture, montre ce qui reste à faire (les retards d'abord), puis ce qui est fait. Le champ de filtre cherche dans
