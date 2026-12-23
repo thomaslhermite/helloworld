@@ -145,16 +145,28 @@ test('état : vert fait, orange à faire, rouge manqué', () => {
   assert.equal(c.status({ ...day, goal: null }, t({}), '2026-03-04', '2026-03-04'), null);
 });
 
-test('habitudes à faire : en retard d’abord, puis par fréquence', () => {
+test('accueil : avancement par fréquence, sur des jours glissants', () => {
   const s = c.emptyState();
-  const add = (id, o) => c.put(s, 'habits', habit({ id, goal: 1, direction: 'min', period: 'day', createdDay: '2026-03-04', ...o }));
-  add('mois', { period: 'month' });
-  add('jour', {});
-  add('faite', {});
-  add('libre', { goal: null });
-  add('max', { direction: 'max' });
-  add('archivee', { archived: true });
-  add('retard', { period: 'week', createdDay: '2026-02-23' });
-  c.addEntry(s, 'faite', '2026-03-04', 1);
-  assert.deepEqual(c.habitsToDo(s, '2026-03-04').map((h) => h.id), ['retard', 'jour', 'mois']);
+  const add = (id, o) => c.put(s, 'habits', habit({ id, goal: 1, direction: 'min', period: 'day', ...o }));
+  add('j1', {}); add('j2', { goal: 2 }); add('h', { period: 'week' }); add('m', { period: 'month' });
+  add('libre', { goal: null }); add('max', { direction: 'max' }); add('archivee', { archived: true });
+  c.addEntry(s, 'j1', '2026-03-10', 1);
+  c.addEntry(s, 'j2', '2026-03-10', 1);
+  c.addEntry(s, 'h', '2026-03-04', 1); // semaine précédente, mais il y a 6 jours
+  c.addEntry(s, 'm', '2026-02-08', 1); // il y a 30 jours : trop vieux d'un jour
+  const now = () => c.progress(s, '2026-03-10').map((g) => `${g.done}/${g.total}`);
+  assert.deepEqual(now(), ['1/2', '1/1', '0/1']);
+  c.addEntry(s, 'm', '2026-02-09', 1);
+  assert.deepEqual(now(), ['1/2', '1/1', '1/1']);
+});
+
+test('accueil : qui a fait quoi, habitudes communes seulement', () => {
+  const s = c.emptyState();
+  const add = (id, o) => c.put(s, 'habits', habit({ id, recurring: true, shared: true, step: 1, ...o }));
+  add('cuisine'); add('marche', { step: 10 }); add('perso', { shared: false }); add('lecture', { recurring: false });
+  for (const id of ['cuisine', 'perso', 'lecture']) c.addEntry(s, id, '2026-03-10', 1);
+  c.addEntry(s, 'cuisine', '2026-03-03', 1); // hors des 7 jours
+  s.shared.members = [{ id: 'u2', name: 'Anne' }];
+  s.shared.totals = [['cuisine', 2], ['marche', 20], ['lecture', 5]].map(([habitId, total]) => ({ habitId, userId: 'u2', day: '2026-03-04', total }));
+  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10'), [{ name: 'Anne', count: 4 }, { name: 'Zoé', count: 1 }]);
 });

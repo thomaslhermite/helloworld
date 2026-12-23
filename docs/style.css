@@ -157,8 +157,6 @@ dialog.typing { margin: calc(env(safe-area-inset-top) + 8px) auto auto; border-r
 dialog.typing textarea { margin: 0 0 16px; }
 .new-habit { margin-top: 18px; }
 .date { margin-top: -10px; }
-.event { display: block; width: 100%; text-align: left; }
-.excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 4px; overflow-wrap: anywhere; }
 main { position: relative; }
 h1 { padding-right: 44px; }
 .gear {
@@ -181,9 +179,6 @@ h1 { padding-right: 44px; }
 .ok { --s: var(--ok); }
 .todo { --s: var(--todo); --dot: #f08c00; }
 .late { --s: var(--late); }
-.due { padding: 10px 14px; border: 2px solid var(--muted); }
-.due.week { border-style: dashed; }
-.due.month { border-style: double; border-width: 6px; padding: 6px 10px; }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 .tile-box { position: relative; display: grid; }
 .tile {
@@ -203,3 +198,20 @@ h1 { padding-right: 44px; }
 .details { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .details:focus-visible { width: auto; height: auto; inset: auto 0 0; clip-path: none; background: var(--card); font-size: 13px; }
 .hint { font-size: 14px; margin: 8px 0 12px; }
+.card.urgent.row { border-left: 5px solid var(--danger); padding: 11px 6px 11px 14px; }
+.urgent .open { text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.urgent .open strong { display: block; }
+.gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; text-align: center; }
+.gauge svg { display: block; width: 100%; margin-bottom: 6px; }
+.gauge strong { display: block; font-size: 16px; }
+.gauge circle { fill: none; stroke: var(--track); stroke-width: 13; stroke-linecap: round; }
+.gauge text { font-size: 27px; font-weight: 700; fill: var(--ink); }
+.gauge.day .ring { stroke: var(--c0); }
+.gauge.week .ring { stroke: var(--c1); }
+.gauge.month .ring { stroke: var(--c3); }
+.duo { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.duo b { font-size: 28px; font-variant-numeric: tabular-nums; }
+.duo span:first-child b { color: var(--c4); }
+.duo span:last-child b { color: var(--c5); }
+.cursor { position: relative; height: 12px; margin: 12px 14px 8px; border-radius: 6px; background: linear-gradient(90deg, var(--c4), var(--track) 50%, var(--c5)); }
+.cursor i { position: absolute; top: 50%; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; background: var(--card); border: 3px solid var(--ink); transform: translate(-50%, -50%); }

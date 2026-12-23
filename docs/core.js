@@ -261,27 +261,34 @@ export function visibleTodos(state) {
     .sort((a, b) => b.urgent - a.urgent || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 
-// --- Accueil : ce qui a été ajouté un jour donné, par moi ou par le foyer, le plus récent d'abord ---
+// --- Accueil ---
 
-export function eventsOn(state, day) {
-  const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
-  const habits = [...liveHabits(state), ...sharedHabits(state)].map((x) => ({
-    kind: 'habits', id: x.id, day: x.createdDay, at: x.at, text: `${x.emoji} ${x.name}`.trim(),
-    mine: !x.ownerId, author: names.get(x.ownerId) ?? 'Le foyer',
-  }));
-  const notes = [['anecdotes', visibleAnecdotes(state)], ['todos', visibleTodos(state)]].flatMap(([kind, list]) =>
-    list.map(({ id, day: on, at, text, mine, author }) => ({ kind, id, day: on, at, text, mine, author })));
-  return [...habits, ...notes].filter((x) => x.day === day).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.id < b.id ? -1 : 1));
+// Avancement par fréquence, sur des jours glissants : combien d'habitudes ont atteint leur objectif.
+// Les « au plus » n'y sont pas : il n'y a rien à faire pour elles.
+export const GAUGES = { day: 1, week: 7, month: 30 };
+export function progress(state, today, totalsOf = countedTotals) {
+  const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
+  return Object.entries(GAUGES).map(([period, days]) => {
+    const list = habits.filter((x) => x.period === period);
+    const done = list.filter((x) => sumRange(totalsOf(state, x), addDays(today, 1 - days), today) >= x.goal).length;
+    return { period, days, done, total: list.length };
+  });
 }
 
-// Les habitudes à rappeler sur l'accueil : en retard d'abord, puis quotidiennes, hebdomadaires et mensuelles.
-export function habitsToDo(state, today, totalsOf = countedTotals) {
-  const rank = { day: 0, week: 1, month: 2 };
-  return [...liveHabits(state), ...sharedHabits(state)]
-    .map((habit) => ({ habit, status: status(habit, totalsOf(state, habit), today, today) }))
-    .filter((x) => x.status === 'late' || x.status === 'todo')
-    .sort((a, b) => (b.status === 'late') - (a.status === 'late') || rank[a.habit.period] - rank[b.habit.period])
-    .map((x) => x.habit);
+// Combien de fois chacun a fait une habitude commune depuis `from`. Classé par nom, pour que
+// chacun soit du même côté sur tous les téléphones. Un « + » compte pour une fois, quelle que soit l'unité.
+export function shares(state, me, from, today) {
+  const people = [{ id: null, name: me }, ...state.shared.members];
+  const count = new Map(people.map((p) => [p.id, 0]));
+  for (const habit of [...liveHabits(state), ...sharedHabits(state)].filter(isCommon)) {
+    const all = [{ id: null, totals: dayTotals(state, habit.id) }, ...memberTotals(state, habit)];
+    for (const { id, totals } of all) {
+      for (const [day, v] of totals) {
+        if (v > 0 && day >= from && day <= today) count.set(id, count.get(id) + Math.max(1, Math.round(v / habit.step)));
+      }
+    }
+  }
+  return people.map((p) => ({ name: p.name, count: count.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
 
 // Échange une de mes habitudes avec sa voisine de même catégorie : -1 vers le haut, 1 vers le bas.

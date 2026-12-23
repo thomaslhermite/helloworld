@@ -171,17 +171,13 @@ const DRAWINGS = {
   ],
   home: ['M3.500 11.500 12 4l8.500 7.500', 'M6 9.500V20h4.500v-5.500h3V20H18V9.500'],
 };
-function drawing(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const d of DRAWINGS[name]) {
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
+const svg = (tag, attrs, ...children) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...children);
+  return el;
+};
+const drawing = (name) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ...DRAWINGS[name].map((d) => svg('path', { d })));
 
 // Compte et réglages : une roue discrète en haut de chaque écran plutôt qu'un onglet.
 function settingsButton() {
@@ -199,27 +195,50 @@ function goTo(id) {
   scrollTo(0, 0);
 }
 
-const EVENTS = { habits: 'ajouté une habitude', anecdotes: 'raconté une anecdote', todos: 'ajouté une tâche' };
+const GAUGE_NAMES = { day: ['Aujourd’hui', 'Quotidien'], week: ['7 jours', 'Hebdo'], month: ['30 jours', 'Mensuel'] };
+
+function gauge({ period, done, total }) {
+  const [name, every] = GAUGE_NAMES[period];
+  const length = 2 * Math.PI * 50;
+  const circle = (cls, dash) => svg('circle', { class: cls, cx: 60, cy: 60, r: 50, 'stroke-dasharray': dash, transform: 'rotate(-90 60 60)' });
+  return h('div', { class: `gauge ${period}`, role: 'img', 'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${done} sur ${total}` : 'aucune habitude'}` },
+    svg('svg', { viewBox: '0 0 120 120' }, circle('track-ring', 'none'),
+      ...(done ? [circle('ring', `${(length * done) / total} ${length}`)] : []),
+      svg('text', { x: 60, y: 69, 'text-anchor': 'middle' }, total ? `${done}/${total}` : '–')),
+    h('strong', null, name), h('span', { class: 'sub' }, `(${every})`));
+}
+
+// À deux, un curseur qui penche vers la personne qui en a fait le plus ; à plus, une ligne par personne.
+function sharesCard(people) {
+  if (people.length !== 2) {
+    return h('div', { class: 'card' }, ...people.map((p) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.name), h('strong', null, fmt(p.count)))));
+  }
+  const [a, b] = people;
+  const sum = a.count + b.count;
+  return h('div', { class: 'card' },
+    h('div', { class: 'duo' },
+      h('span', null, h('b', null, fmt(a.count)), ` ${a.name}`),
+      h('span', null, `${b.name} `, h('b', null, fmt(b.count)))),
+    h('div', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.count / sum) * 100 : 50}%` } })));
+}
 
 function homeScreen() {
   const today = c.dayKey();
   const urgent = c.visibleTodos(state).filter((t) => t.urgent);
-  const events = c.eventsOn(state, today).filter((x) => !urgent.some((t) => t.id === x.id)); // déjà au-dessus
-  const toDo = c.habitsToDo(state, today, totalsOf);
-  const time = (at) => new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
-    ...(urgent.length ? [h('h2', null, 'Urgent'), ...urgent.map((t) => todoCard(t, { tag: false }))] : []),
-    ...(toDo.length ? [h('h2', null, 'Habitudes à faire'), ...toDo.map((x) => homeHabit(x, today))] : []),
-    ...(urgent.length || toDo.length ? [h('h2', null, 'Nouveautés du jour')] : []),
-    ...events.map((x) => h('button', { class: 'card event', 'data-key': `event-${x.id}`, onclick: () => goTo(x.kind) },
-      h('span', { class: 'row' },
-        h('span', { class: 'sub grow' }, h('strong', null, x.mine ? 'Vous' : x.author), ` ${x.mine ? 'avez' : 'a'} ${EVENTS[x.kind]}`),
-        x.at ? h('span', { class: 'sub' }, time(x.at)) : null),
-      h('span', { class: 'excerpt' }, x.text))),
-    !events.length && h('p', { class: 'card empty muted' }, urgent.length || toDo.length ? 'Rien de nouveau aujourd’hui.' : 'Rien de nouveau aujourd’hui. Les habitudes, anecdotes et tâches ajoutées dans la journée apparaîtront ici, avec le nom de la personne.'),
-  ].filter(Boolean);
+    h('h2', null, 'Urgent'),
+    ...(urgent.length ? urgent.map((t) => h('div', { class: 'card urgent row' },
+      h('button', { class: 'open grow', 'aria-label': `Modifier : ${t.text}`, 'data-key': `todo-${t.id}`, onclick: () => editNote('todos', t) },
+        h('strong', null, t.text), h('span', { class: 'sub' }, byline(t))),
+      h('button', { class: 'icon', 'aria-label': `Supprimer : ${t.text}`, onclick: () => toast(NOTES.todos.removed, discard('todos', t)) }, '×')))
+      : [h('p', { class: 'muted' }, 'Rien d’urgent.')]),
+    h('h2', null, 'Avancement'),
+    h('div', { class: 'card gauges' }, ...c.progress(state, today, totalsOf).map(gauge)),
+    ...(session && state.shared.members.length
+      ? [h('h2', null, 'Qui a fait quoi · 7 jours'), sharesCard(c.shares(state, session.name, c.addDays(today, -6), today))] : []),
+  ];
 }
 
 // Raccourcis de la catégorie Récurrent, tant que l'habitude n'existe pas.
@@ -323,26 +342,7 @@ function note(habit, day) {
   toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
 }
 
-// Accueil : une ligne par habitude. La couleur dit l'urgence, la forme du contour dit la fréquence.
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel' };
-function homeHabit(habit, day) {
-  const totals = totalsOf(state, habit);
-  const total = c.periodTotal(habit, totals, day);
-  const status = statusOf(habit, totals, day);
-  return h('div', { class: `card habit due ${habit.period} col${habit.color}` },
-    h('button', { class: 'open', 'data-key': `open-${habit.id}`, onclick: () => openHabit(habit.id, day) },
-      icon(habit),
-      h('span', { class: 'grow' }, nameLine(habit, status),
-        h('span', { class: 'sub' }, h('strong', null, EVERY[habit.period]),
-          ` · ${status.color === 'late' ? 'en retard' : 'à faire'}${total > 0 ? ` · ${fmt(total)} / ${amount(habit, habit.goal)}` : ''}`))),
-    h('button', {
-      class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
-      onclick: () => {
-        note(habit, day); // la ligne disparaît une fois l'objectif atteint, d'où l'annulation proposée
-      },
-    }, '+'));
-}
-
 // Récurrentes : une tuile chacune. Toucher note l'habitude ; un appui long, ou toucher une tuile déjà faite, ouvre le détail.
 function habitTile(habit, day) {
   const totals = totalsOf(state, habit);
@@ -655,9 +655,9 @@ let stopDictation = null;
 let shownAnecdotes = 30;
 const heart = (on) => h('span', { 'aria-hidden': 'true' }, on ? '♥' : '♡');
 
-function todoCard(t, { tag = true } = {}) {
+function todoCard(t) {
   return h('article', { class: `card${t.urgent ? ' urgent' : ''}` },
-    tag && t.urgent && h('p', { class: 'tag' }, 'Urgent') || '',
+    t.urgent && h('p', { class: 'tag' }, 'Urgent') || '',
     h('p', { class: 'story' }, t.text),
     h('div', { class: 'row' },
       h('span', { class: 'sub grow' }, byline(t)),

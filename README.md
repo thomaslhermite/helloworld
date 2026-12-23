@@ -31,11 +31,11 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
 ## Accueil
 
-En haut, les tâches marquées **Urgente**, jusqu'à leur suppression. Puis les habitudes à faire, en retard
-d'abord, à noter directement avec **+**. La pastille dit l'urgence (rouge : en retard, orange : à faire) et le contour
-la fréquence : trait plein pour quotidien, tirets pour hebdomadaire, double trait pour mensuel. Ensuite, les nouveautés du jour :
-les habitudes, anecdotes et tâches ajoutées aujourd'hui, avec l'auteur et l'heure. Seul ce qui est partagé
-est visible par les autres membres.
+- **Urgent** : les tâches marquées **Urgente**, jusqu'à leur suppression.
+- **Avancement** : trois anneaux, un par fréquence. « 7 jours (Hebdo) 2/3 » = 2 habitudes hebdomadaires sur 3 ont atteint
+  leur objectif ces 7 derniers jours. Les objectifs « au plus » n'y sont pas.
+- **Qui a fait quoi** : le nombre de fois où chacun a noté une habitude récurrente partagée en 7 jours. Le curseur
+  penche vers la personne qui en a fait le plus.
 
 ## Habitudes
 
