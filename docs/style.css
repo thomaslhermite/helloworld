@@ -309,3 +309,10 @@ a { color: var(--accent); }
 .like small { margin-left: 3px; font-size: 14px; font-weight: 700; }
 .meal .sub { display: block; }
 .plan { flex: none; min-height: 44px; padding: 0 13px; border: 1.5px solid var(--accent); border-radius: 12px; color: var(--accent); font-size: 15px; font-weight: 600; }
+.challenge .row { align-items: flex-start; }
+.challenge .face { flex: none; }
+.challenge strong { display: block; overflow-wrap: anywhere; }
+.challenge .btn { margin-top: 12px; }
+.challenge .points { flex: none; font-size: 20px; color: var(--accent); text-align: right; }
+.challenge .points small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+.marks .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }

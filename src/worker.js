@@ -57,6 +57,10 @@ export class Store extends DurableObject {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS likes_rev ON likes (user_id, rev);
+      CREATE TABLE IF NOT EXISTS challenges (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS challenges_rev ON challenges (user_id, rev);
       CREATE INDEX IF NOT EXISTS todos_rev ON todos (user_id, rev);
       CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
       CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);

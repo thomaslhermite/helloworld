@@ -8,8 +8,8 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 |---|---|---|---|---|---|
 | 1 | 23/12 | 💡 | Habitudes | Regrouper les tâches par catégorie. Exemple : « Lessive » contient faire, étendre, plier et ranger. | En ligne |
 | 2 | 23/12 | 💡 | Habitudes | Balayer sur les côtés pour passer d'une catégorie à l'autre. | En ligne |
-| 3 | 23/12 | 💡 | Repas | Pouvoir aimer un repas (« like »). Chacun met son propre « j'aime ». | Développé, à publier |
-| 4 | 23/12 | 💡 | Repas | Reproposer un repas aimé s'il n'a pas été refait depuis un mois. Dépend du n° 3. | Développé, à publier |
+| 3 | 23/12 | 💡 | Repas | Pouvoir aimer un repas (« like »). Chacun met son propre « j'aime ». | En ligne |
+| 4 | 23/12 | 💡 | Repas | Reproposer un repas aimé s'il n'a pas été refait depuis un mois. Dépend du n° 3. | En ligne |
 | 5 | 23/12 | 💡 | Paramètres | Gérer les catégories d'habitudes dans les paramètres (la roue). Complète le n° 1. | En ligne |
 | 6 | 23/12 | 🎨 | Habitudes | Enlever le choix de couleur d'une habitude : il ne sert à rien. Garder les points vert, orange et rouge (fait, à faire, en retard). | En ligne |
-| 7 | 23/12 | 💡 | Nouveau : Défis | Lancer un défi à l'autre, avec une durée. Exemple : « cette semaine, ramasser tout le linge qui traîne ». Au lancement, on annonce un maximum de 1 à 8 points ; à la fin, la personne qui a lancé le défi donne la note, dans cette limite. Les points comptent dans le curseur de la semaine. L'autre répond « Je relève » ou « Je relève pas ». | Visuel validé |
+| 7 | 23/12 | 💡 | Nouveau : Défis | Lancer un défi à l'autre, avec une durée. Exemple : « cette semaine, ramasser tout le linge qui traîne ». Au lancement, on annonce un maximum de 1 à 8 points ; à la fin, la personne qui a lancé le défi donne la note, dans cette limite. Les points comptent dans le curseur de la semaine. L'autre répond « Je relève » ou « Je relève pas ». | Développé, à publier |

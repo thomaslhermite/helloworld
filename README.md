@@ -41,6 +41,12 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
 Toucher un anneau montre ce qui est fait et ce qui reste à faire ; toucher le curseur, les points de chacun par habitude.
 
+## Défis
+
+Sur l'accueil, une fois les deux comptes reliés. On lance un défi avec une échéance et un maximum de 1 à 8 points ; l'autre répond
+« Je relève » ou « Je relève pas », puis « C'est fait ». La personne qui l'a lancé donne la note, de 0 au maximum : les points comptent
+dans le curseur à partir de ce jour-là. Passé l'échéance, elle peut noter sans attendre. L'application n'envoie pas de notification.
+
 ## Habitudes
 
 L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle habitude** en bas de liste pour en créer une.

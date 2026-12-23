@@ -269,6 +269,23 @@ test('repas : communs au couple, invisibles pour les autres', async () => {
   assert.deepEqual([c.mealAt(a.state, hier), c.mealAt(b.state, hier)], [null, null]);
 });
 
+test('défis : aller-retour entre les deux, invisibles pour les autres', async () => {
+  const a = device(lui), b = device(elle);
+  a.state.me = lui.userId; b.state.me = elle.userId;
+  await a.sync(); await b.sync();
+  const { id } = c.launch(a.state, { text: 'Défi secret', until: today, max: 6 });
+  await a.sync(); await b.sync();
+  assert.deepEqual(c.openChallenges(b.state, today).map((x) => [x.text, x.mine]), [['Défi secret', false]]);
+  c.editChallenge(b.state, id, { step: 'done' });
+  await b.sync(); await a.sync();
+  c.editChallenge(a.state, id, { step: 'rated', points: 6, ratedDay: today });
+  await a.sync(); await b.sync();
+  const points = (d, name) => c.shares(d.state, name, today, today).map((p) => p.challenges.size);
+  assert.deepEqual([points(a, 'A'), points(b, 'B')].map((x) => x.reduce((m, n) => m + n)), [1, 1]);
+  const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
+  assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('Défi secret'));
+});
+
 test('repas : chacun son « j’aime »', async () => {
   const a = device(lui), b = device(elle);
   a.state.me = lui.userId; b.state.me = elle.userId;

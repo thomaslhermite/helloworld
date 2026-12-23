@@ -176,7 +176,7 @@ test('accueil : qui a fait quoi, habitudes communes seulement', () => {
   c.addEntry(s, 'cuisine', '2026-03-03', 1); // hors des 7 jours
   s.shared.members = [{ id: 'u2', name: 'Anne' }];
   s.shared.totals = [['cuisine', 2], ['marche', 20], ['lecture', 5]].map(([habitId, total]) => ({ habitId, userId: 'u2', day: '2026-03-04', total }));
-  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10').map((p) => ({ ...p, habits: Object.fromEntries(p.habits) })), [
+  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10').map(({ challenges, ...p }) => ({ ...p, habits: Object.fromEntries(p.habits) })), [
     { name: 'Anne', count: 4, points: 16, habits: { cuisine: 2, marche: 2 } }, { name: 'Zoé', count: 1, points: 5, habits: { cuisine: 1 } }]);
   const effort = (x) => c.normalize({ habits: { h: { ...s.habits.cuisine, id: 'h', effort: x } } }).habits.h.effort;
   assert.deepEqual([effort(8), effort(undefined), effort(4)], [8, 1, 1]);
@@ -268,4 +268,28 @@ test('repas : j’aime de chacun, plats à refaire', () => {
   c.like(s, 'Lasagnes', false);
   assert.equal(c.toRedo(s).length, 2);
   assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).likes, s.likes);
+});
+
+test('défis : étapes, points dans le curseur, couple actuel seulement', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  const today = c.dayKey();
+  const visible = () => c.openChallenges(s, today).map((x) => [x.text, x.mine]);
+  const { id } = c.launch(s, { text: 'Linge', until: today, max: 5 });
+  const hers = (n, o) => { s.shared.challenges[n] = { id: n, text: n, from: 'elle', to: 'moi', until: today, max: 8, step: 'sent', points: 0, ratedDay: null, shared: true, deleted: false, updatedAt: 1, ownerId: 'elle', ...o }; };
+  hers('a'); hers('perime', { until: c.addDays(today, -1) }); hers('ancien', { from: 'parti' });
+  assert.deepEqual(visible().sort(), [['Linge', true], ['a', false]]);
+  const score = (from = c.addDays(today, -6)) => c.shares(s, 'Moi', from, today).map((p) => [p.name, p.count, p.points]);
+  c.editChallenge(s, id, { step: 'done', points: 4 });
+  assert.deepEqual(score(), [['Elle', 0, 0], ['Moi', 0, 0]], 'rien avant la note');
+  c.editChallenge(s, id, { step: 'rated', points: 4, ratedDay: today });
+  c.editChallenge(s, 'a', { step: 'seen', points: 7, ratedDay: c.addDays(today, -6) });
+  assert.deepEqual(score(), [['Elle', 1, 4], ['Moi', 1, 7]]);
+  assert.deepEqual(score(c.addDays(today, -5)), [['Elle', 1, 4], ['Moi', 0, 0]]);
+  assert.deepEqual(visible(), []);
+  const kept = c.normalize(JSON.parse(JSON.stringify(s))).challenges;
+  assert.deepEqual(kept, s.challenges);
+  assert.equal(c.normalize({ challenges: [{ ...kept[id], points: 50, max: 100 }] }).challenges[id].points, 8);
+  assert.deepEqual(c.normalize({ challenges: [{ ...kept[id], step: 'toString' }] }).challenges, {});
 });

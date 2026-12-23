@@ -234,16 +234,18 @@ function openShares(people) {
     .map((x) => ({ ...x, points: x.times.reduce((a, b) => a + b, 0) * x.habit.effort }))
     .filter((x) => x.points > 0)
     .sort((a, b) => b.points - a.points);
-  const points = (n) => `${n} pt${n > 1 ? 's' : ''}`;
-  openSheet('Qui a fait quoi · 7 jours', rows.length
+  const challenges = people.flatMap((p) => [...p.challenges.values()].map((x) => ({ x, by: p })));
+  openSheet('Qui a fait quoi · 7 jours', rows.length || challenges.length
     ? h('table', { class: 'shares' },
       h('thead', null, h('tr', null, h('td', null), ...people.map((p) => h('th', { scope: 'col' }, p.name)))),
       h('tbody', null, ...rows.map(({ habit, times }) => h('tr', null,
-        h('th', { scope: 'row' }, `${habit.emoji} ${habit.name}`.trim(), h('small', null, `${points(habit.effort)} à chaque fois`)),
-        ...times.map((n) => h('td', null, ...(n ? [h('b', null, fmt(n * habit.effort)), h('small', null, `${fmt(n)} fois`)] : ['–'])))))),
+        h('th', { scope: 'row' }, `${habit.emoji} ${habit.name}`.trim(), h('small', null, `${pts(habit.effort)} à chaque fois`)),
+        ...times.map((n) => h('td', null, ...(n ? [h('b', null, fmt(n * habit.effort)), h('small', null, `${fmt(n)} fois`)] : ['–']))))),
+        ...challenges.map(({ x, by }) => h('tr', null, h('th', { scope: 'row' }, `⚡ ${x.text}`, h('small', null, `Défi, ${pts(x.max)} au maximum`)),
+          ...people.map((p) => h('td', null, p === by ? h('b', null, fmt(x.points)) : '–'))))),
       h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total des points'),
         ...people.map((p) => h('td', null, h('b', null, fmt(p.points)), h('small', null, `${fmt(p.count)} fois`))))))
-    : h('p', { class: 'muted' }, 'Aucune habitude récurrente partagée n’a été notée ces 7 derniers jours.'));
+    : h('p', { class: 'muted' }, 'Aucune habitude récurrente partagée ni défi ces 7 derniers jours.'));
 }
 
 function gauge(data) {
@@ -276,6 +278,113 @@ function sharesCard(people) {
     h('span', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.points / sum) * 100 : 50}%` } })));
 }
 
+const pts = (n) => `${n} pt${n > 1 ? 's' : ''}`;
+const untilText = (day, today) => {
+  const left = c.daysBetween(today, day);
+  if (left < 0) return 'délai dépassé';
+  if (left < 2) return left ? 'jusqu’à demain' : 'jusqu’à ce soir';
+  return left < 7 ? `jusqu’à ${dateText(day, { weekday: 'long' })}` : `jusqu’au ${dateText(day, { day: 'numeric', month: 'long' })}`;
+};
+
+// La pastille de qui a lancé le défi, dans sa couleur du curseur.
+function launcherFace(x) {
+  const people = couple();
+  const i = people.findIndex((p) => (p.id === 'me') === x.mine);
+  return h('span', { class: `face mini${i ? ' second' : ''}`, 'aria-hidden': 'true' }, [...people[i].name][0].toUpperCase());
+}
+
+function challengeCards(today) {
+  const other = state.shared.members[0];
+  if (!session || !other) return [];
+  const set = (x, changes, text) => {
+    const { step } = x;
+    c.editChallenge(state, x.id, changes);
+    save();
+    if (text) toast(text, () => { c.editChallenge(state, x.id, { step, deleted: false }); save(); });
+  };
+  const button = (x, label, onclick, primary = true) => h('button', { class: `btn${primary ? ' primary' : ''}`, 'data-key': `${label}-${x.id}`, onclick }, label);
+  const card = (x) => {
+    const late = x.until < today;
+    const remove = (label) => h('button', { class: 'link', 'aria-label': `${label} : ${x.text}`, onclick: () => set(x, { deleted: true }, 'Défi retiré') }, label);
+    const when = untilText(x.until, today);
+    const [sub, ...actions] = x.mine ? {
+      sent: () => [late ? `${other.name} n’a pas répondu à temps` : `${other.name} n’a pas encore répondu · ${when}`, remove('Retirer')],
+      refused: () => [`${other.name} ne relève pas ce défi`, remove('Retirer')],
+      accepted: () => [`Relevé par ${other.name} · ${when}`, late ? button(x, 'Donner la note', () => rateChallenge(x, other)) : remove('Annuler le défi')],
+      done: () => [`${other.name} dit que c’est fait`, button(x, 'Donner la note', () => rateChallenge(x, other))],
+    }[x.step]() : {
+      sent: () => [`${other.name} vous lance ce défi · ${when}`, h('div', { class: 'pair' },
+        button(x, 'Je relève 💪', () => set(x, { step: 'accepted' }, 'Défi relevé')),
+        button(x, 'Je relève pas', () => set(x, { step: 'refused' }, 'Défi non relevé'), false))],
+      accepted: () => [`Vous relevez le défi de ${other.name} · ${when}`, button(x, 'C’est fait', () => set(x, { step: 'done' }, `${other.name} va donner la note`))],
+      done: () => [`En attente de la note de ${other.name}`],
+      rated: () => [x.points ? `${other.name} vous donne ${pts(x.points)} sur ${x.max}` : `${other.name} n’a pas donné de point cette fois`,
+        button(x, x.points ? 'Super ! 🎉' : 'D’accord', () => { set(x, { step: 'seen' }); if (x.points) party('⚡', document.body); })],
+    }[x.step]();
+    const rated = x.step === 'rated';
+    return h('div', { class: 'card challenge' },
+      h('div', { class: 'row' }, launcherFace(x), h('span', { class: 'grow' }, h('strong', null, x.text), h('span', { class: 'sub' }, sub)),
+        h('b', { class: 'points' }, rated ? `+${x.points}` : pts(x.max), rated ? null : h('small', null, 'max'))),
+      ...actions);
+  };
+  const list = c.openChallenges(state, today);
+  return [h('h2', null, 'Défis'), ...list.map(card),
+    h('button', { class: 'btn', 'data-key': 'launch', onclick: () => launchChallenge(other) }, '⚡ Lancer un défi')];
+}
+
+function launchChallenge(other) {
+  const today = c.dayKey();
+  const tomorrow = c.addDays(today, 1);
+  const sunday = c.addDays(today, (7 - new Date(`${today}T12:00:00`).getDay()) % 7);
+  const week = sunday > tomorrow ? sunday : c.addDays(today, 7);
+  const day = h('input', { type: 'date', name: 'day', min: today, value: week, 'aria-label': 'Jour' });
+  const free = h('div', { class: 'other', hidden: true }, day);
+  const error = h('p', { class: 'error', role: 'alert' });
+  openSheet('Lancer un défi', h('form', {
+    novalidate: true,
+    onchange: (e) => { free.hidden = new FormData(e.currentTarget).get('until') !== 'other'; },
+    onsubmit: (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      const text = f.text.trim();
+      const until = f.until === 'other' ? f.day : f.until;
+      if (!text) return void (error.textContent = 'Écrivez le défi.');
+      if (!until || until < today) return void (error.textContent = 'Choisissez un jour à venir.');
+      c.launch(state, { text, until, max: Number(f.max) });
+      save();
+      sheet.close();
+      toast(`Défi lancé à ${other.name}`);
+    },
+  },
+    field('Le défi', h('input', { name: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Ramasser tout le linge qui traîne' })),
+    h('fieldset', null, h('legend', null, 'Jusqu’à quand'),
+      chips('until', [[tomorrow, 'Demain'], [week, week === sunday ? 'Cette semaine' : 'Dans 7 jours'], ['other', 'Autre…']], week), free),
+    h('fieldset', { class: 'marks' }, h('legend', null, 'Points au maximum'),
+      chips('max', Array.from({ length: c.MAX_POINTS }, (_, i) => [String(i + 1), String(i + 1)]), '3')),
+    h('p', { class: 'muted' }, `${other.name} peut refuser. À la fin, vous donnez la note, de 0 à ce maximum.`),
+    error,
+    h('button', { class: 'btn primary' }, `Lancer le défi à ${other.name}`)));
+}
+
+function rateChallenge(x, other) {
+  const label = (n) => (n ? `Donner ${n} point${n > 1 ? 's' : ''} 🎉` : 'Donner 0 point');
+  const submit = h('button', { class: 'btn primary' }, label(x.max));
+  openSheet('Donner la note', h('form', {
+    onchange: (e) => { submit.textContent = label(Number(new FormData(e.currentTarget).get('points'))); },
+    onsubmit: (e) => {
+      e.preventDefault();
+      c.editChallenge(state, x.id, { step: 'rated', points: Number(new FormData(e.target).get('points')), ratedDay: c.dayKey() });
+      save();
+      sheet.close();
+      toast(`Note donnée à ${other.name}`, () => { c.editChallenge(state, x.id, { step: x.step, points: 0, ratedDay: null }); save(); });
+    },
+  },
+    h('p', null, h('strong', null, x.text)),
+    h('fieldset', { class: 'marks' }, h('legend', null, `Combien de points pour ${other.name} ?`),
+      chips('points', Array.from({ length: x.max + 1 }, (_, i) => [String(i), String(i)]), String(x.max))),
+    submit));
+}
+
 function homeScreen() {
   const today = c.dayKey();
   const urgent = c.visibleTodos(state).filter((t) => t.urgent);
@@ -289,6 +398,7 @@ function homeScreen() {
         h('strong', null, t.text), h('span', { class: 'sub' }, byline(t))),
       h('button', { class: 'icon', 'aria-label': `Supprimer : ${t.text}`, onclick: () => toast(NOTES.todos.removed, discard('todos', t)) }, '×')))
       : [h('p', { class: 'muted' }, 'Rien d’urgent.')]),
+    ...challengeCards(today),
     h('h2', null, 'Avancement'),
     h('div', { class: 'card gauges' }, ...c.progress(state, today, totalsOf).map(gauge)),
     ...(session && state.shared.members.length

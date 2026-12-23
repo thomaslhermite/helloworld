@@ -1,18 +1,18 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges'];
 // Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
-export const COMMON = ['todos', 'meals', 'categories', 'likes'];
+export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 9;
+const SCHEMA = 10;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -427,6 +427,31 @@ function withMeals(state, habit, totals, person) {
   return totals;
 }
 
+// --- Défis : l'un lance, l'autre répond, puis le premier donne la note ---
+// sent -> refused | accepted -> done -> rated -> seen (la personne qui l'a fait a vu sa note).
+const STEPS = ['sent', 'refused', 'accepted', 'done', 'rated', 'seen'];
+export const MAX_POINTS = 8;
+
+// Ceux du couple actuel ; `mine` : c'est moi qui l'ai lancé. Le plus proche de l'échéance d'abord.
+export function challenges(state) {
+  const known = new Set(state.shared.members.map((m) => m.id));
+  return [...new Set([...Object.keys(state.challenges), ...Object.keys(state.shared.challenges)])]
+    .map((id) => newest(state.challenges[id], state.shared.challenges[id]))
+    .filter((x) => !x.deleted && ((x.from === state.me && known.has(x.to)) || (x.to === state.me && known.has(x.from))))
+    .map((x) => ({ ...x, mine: x.from === state.me }))
+    .sort((a, b) => (a.until === b.until ? (a.id < b.id ? -1 : 1) : a.until < b.until ? -1 : 1));
+}
+// Ce qui reste à afficher : pas les refus que j'ai faits, ni ceux qui sont finis pour moi.
+export const openChallenges = (state, today = dayKey()) => challenges(state).filter((x) =>
+  (x.mine ? !['rated', 'seen'].includes(x.step) : !['refused', 'seen'].includes(x.step) && !(x.step === 'sent' && x.until < today)))
+  .sort((a, b) => waitsForMe(b, today) - waitsForMe(a, today)); // ceux qui attendent un geste de ma part d'abord
+const waitsForMe = (x, today) => (x.mine ? x.step === 'done' || (x.step === 'accepted' && x.until < today) : x.step !== 'done');
+
+export const launch = (state, { text, until, max }) => put(state, 'challenges', {
+  id: newId(), text, from: state.me, to: state.shared.members[0].id, until, max, step: 'sent', points: 0, ratedDay: null, shared: true, deleted: false,
+});
+export const editChallenge = (state, id, changes) => editCommon(state, 'challenges', id, changes);
+
 // --- Accueil ---
 
 // Avancement par fréquence, sur des jours glissants : combien d'habitudes ont atteint leur objectif.
@@ -453,7 +478,7 @@ export const EFFORTS = [1, 3, 5, 8];
 // Un « + » compte pour une fois, quelle que soit l'unité.
 export function shares(state, me, from, today) {
   const people = [{ id: null, name: me }, ...state.shared.members];
-  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0, habits: new Map() }]));
+  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0, habits: new Map(), challenges: new Map() }]));
   for (const habit of [...liveHabits(state), ...sharedHabits(state)].filter(isCommon)) {
     const all = [{ id: null, totals: dayTotals(state, habit.id) }, ...memberTotals(state, habit)];
     for (const { id, totals } of all) {
@@ -466,6 +491,14 @@ export function shares(state, me, from, today) {
         sum.habits.set(habit.id, (sum.habits.get(habit.id) ?? 0) + times); // nombre de fois, pour le détail
       }
     }
+  }
+  // Un défi compte le jour où sa note est donnée, pour la personne qui l'a fait.
+  for (const x of challenges(state)) {
+    if (!['rated', 'seen'].includes(x.step) || !(x.points > 0 && x.ratedDay >= from && x.ratedDay <= today)) continue;
+    const sum = sums.get(x.mine ? x.to : null);
+    sum.count += 1;
+    sum.points += x.points;
+    sum.challenges.set(x.id, x);
   }
   return people.map((p) => ({ name: p.name, ...sums.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
@@ -641,6 +674,17 @@ export function normalize(raw) {
       cooks: Array.isArray(m.cooks) ? m.cooks.filter((x) => typeof x === 'string').slice(0, 2).map((x) => x.slice(0, 64)) : [],
       shared: !!m.shared, deleted: !!m.deleted, updatedAt: m.updatedAt,
       ...(m.ownerId && { ownerId: String(m.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.challenges ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.from !== 'string' || typeof x.to !== 'string'
+      || !isDay(x.until) || !STEPS.includes(x.step)) continue;
+    const max = Math.min(MAX_POINTS, Math.max(1, Math.round(num(x.max) ? x.max : 1)));
+    out.challenges[x.id] = {
+      id: x.id, text: String(x.text ?? '').slice(0, 200), from: x.from.slice(0, 64), to: x.to.slice(0, 64), until: x.until, max, step: x.step,
+      points: num(x.points) ? Math.min(max, Math.max(0, Math.round(x.points))) : 0, ratedDay: isDay(x.ratedDay) ? x.ratedDay : null,
+      shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }
   for (const x of Object.values(raw?.likes ?? {})) {
