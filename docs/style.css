@@ -272,3 +272,4 @@ a { color: var(--accent); }
 .heart { font-size: 26px; margin-bottom: 26px; color: var(--muted); }
 .page { max-width: 640px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.5; }
 .btn + .check { margin-top: 18px; }
+.tile .as-is { hyphens: manual; -webkit-hyphens: manual; }

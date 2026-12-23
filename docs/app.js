@@ -424,7 +424,7 @@ function note(habit, day) {
 const EFFORT_NAMES = { 1: 'Facile', 3: 'Moyen', 5: 'Difficile', 8: 'Très difficile' };
 const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true' }, ...c.EFFORTS.map((x) => h('i', { class: x <= effort && 'on' })));
 
-const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestriel' };
+const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestre' };
 // Récurrentes : une tuile chacune. Toucher note l'habitude ; un appui long, ou toucher une tuile déjà faite, ouvre le détail.
 function habitTile(habit, day) {
   const totals = totalsOf(state, habit);
@@ -460,7 +460,7 @@ function habitTile(habit, day) {
     },
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
         status ? h('span', { class: `dot ${status.color}` }) : null),
-      h('span', { class: 'name' }, habit.name),
+      h('span', { class: `name${habit.name.includes('-') ? ' as-is' : ''}` }, habit.name),
       h('span', { class: 'foot' }, h('span', { class: 'sub' }, sub), effortBars(habit.effort))),
     // L'appui long n'existe ni au clavier ni avec VoiceOver.
     h('button', { class: 'details', 'data-key': `details-${habit.id}`, onclick: open }, `Détail : ${habit.name}`));
