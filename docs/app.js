@@ -205,12 +205,24 @@ function homeScreen() {
   ].filter(Boolean);
 }
 
+// Raccourcis de la catégorie Récurrent, tant que l'habitude n'existe pas.
+const IDEAS = [
+  { name: 'Faire les surfaces', emoji: '🧽', recurring: true, shared: true },
+  { name: 'Ranger la cuisine', emoji: '🍽️', recurring: true, shared: true },
+  { name: 'Sortir les poubelles', emoji: '🗑️', recurring: true, shared: true, period: 'week' },
+];
+
 function habitsScreen() {
   const today = c.dayKey();
   const day = viewedDay ?? today;
   const move = (n) => { const d = c.addDays(day, n); viewedDay = d >= today ? null : d; render(); };
   const habits = [...c.liveHabits(state), ...c.sharedHabits(state)];
   const archived = c.liveHabits(state, { archived: true });
+  const recurring = habits.filter((x) => x.recurring);
+  const others = habits.filter((x) => !x.recurring);
+  const known = [...habits, ...archived].map((x) => x.name.trim().toLowerCase());
+  const ideas = IDEAS.filter((x) => !known.includes(x.name.toLowerCase()));
+  const card = (habit) => habitCard(habit, day);
   return [
     h('h1', null, 'Habitudes'),
     ...(habits.length ? [
@@ -218,12 +230,15 @@ function habitsScreen() {
         h('button', { class: 'icon', 'aria-label': 'Jour précédent', 'data-key': 'prev', onclick: () => move(-1) }, '‹'),
         h('strong', null, relativeDay(day)),
         h('button', { class: 'icon', 'aria-label': 'Jour suivant', 'data-key': 'next', disabled: day === today, onclick: () => move(1) }, '›')),
-      ...habits.map((habit) => habitCard(habit, day)),
     ] : [
       h('div', { class: 'card empty' },
         h('span', { class: 'emoji', 'aria-hidden': 'true' }, '🌱'),
         h('p', null, 'Commencez par définir une habitude à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).')),
     ]),
+    ...(recurring.length || ideas.length ? [h('h2', null, 'Récurrent'), ...recurring.map(card)] : []),
+    ideas.length ? h('div', { class: 'ideas' }, ...ideas.map((x) =>
+      h('button', { class: 'idea', 'aria-label': `Créer l’habitude ${x.name}`, onclick: () => editHabit(null, x) }, `+ ${x.emoji} ${x.name}`))) : '',
+    ...(others.length ? [h('h2', null, 'Autres habitudes'), ...others.map(card)] : []),
     h('button', { class: 'btn primary new-habit', 'data-key': 'new', onclick: () => editHabit() }, 'Nouvelle habitude'),
     ...(archived.length ? [h('h2', null, 'Archivées'), ...archived.map((x) => h('div', { class: `card habit col${x.color}` },
       h('button', { class: 'open', 'aria-label': `Modifier ${x.name}`, 'data-key': `edit-${x.id}`, onclick: () => editHabit(x) },
@@ -262,15 +277,6 @@ function sharedLine(habit, day) {
   return h('p', { class: 'shared' }, `Partagée${others.length ? ` · ${others.join(' · ')}` : ''}`);
 }
 const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'le foyer';
-
-// Échange une de mes habitudes avec sa voisine : -1 vers le haut, 1 vers le bas.
-function moveHabit(id, step) {
-  const list = c.liveHabits(state);
-  const i = list.findIndex((x) => x.id === id);
-  [list[i], list[i + step]] = [list[i + step], list[i]];
-  list.forEach((x, order) => { if (x.order !== order) c.put(state, 'habits', { id: x.id, order }); });
-  save();
-}
 
 function accountScreen() {
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -341,8 +347,8 @@ sheet.addEventListener('close', () => {
 const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
 const decimal = (n) => n == null ? '' : String(n).replace('.', ',');
 
-function editHabit(habit) {
-  const v = habit ?? { name: '', emoji: '', color: c.liveHabits(state).length % c.COLOR_COUNT, unit: '', step: 1, goal: 1, direction: 'min', period: 'day' };
+function editHabit(habit, preset) {
+  const v = habit ?? { name: '', emoji: '', color: c.liveHabits(state).length % c.COLOR_COUNT, unit: '', step: 1, goal: 1, direction: 'min', period: 'day', ...preset };
   const select = (name, options, value) => h('select', { name },
     ...Object.entries(options).map(([k, label]) => h('option', { value: k, selected: k === value }, label)));
   const error = h('p', { class: 'error', role: 'alert' });
@@ -363,6 +369,7 @@ function editHabit(habit) {
         order: Math.max(-1, ...c.liveHabits(state).map((x) => x.order)) + 1,
       }),
       name, emoji: f.emoji.trim(), color: Number(f.color), unit: f.unit.trim(), step, goal, direction: f.direction, period: f.period,
+      recurring: f.category === 'recurring',
       shared: session ? f.shared === 'on' : !!habit?.shared,
     });
     save();
@@ -374,18 +381,20 @@ function editHabit(habit) {
         field('Emoji', h('input', { name: 'emoji', value: v.emoji, maxlength: 16, autocomplete: 'off', placeholder: '💧' })),
         field('Nom', h('input', { name: 'name', value: v.name, maxlength: 60, autocomplete: 'off', placeholder: 'Boire de l’eau' }))),
       h('div', { class: 'pair' },
+        field('Catégorie', select('category', { recurring: 'Récurrent', other: 'Autre' }, v.recurring ? 'recurring' : 'other')),
+        field('Fréquence', select('period', { day: 'Quotidien', week: 'Hebdomadaire', month: 'Mensuel' }, v.period))),
+      h('div', { class: 'pair' },
         field('Unité', h('input', { name: 'unit', value: v.unit, maxlength: 20, autocomplete: 'off', autocapitalize: 'none', placeholder: 'fois' })),
         field('Ajouté par « + »', h('input', { name: 'step', value: decimal(v.step), inputmode: 'decimal', autocomplete: 'off' }))),
       h('p', { class: 'muted' }, 'Unité : verres, minutes, km… Vide pour compter simplement des « fois ».'),
       h('div', { class: 'pair' },
         field('Objectif', select('direction', { min: 'Au moins', max: 'Au plus' }, v.direction)),
         field('Quantité', h('input', { name: 'goal', value: decimal(v.goal), inputmode: 'decimal', autocomplete: 'off', placeholder: 'Aucun' }))),
-      field('Fréquence', select('period', { day: 'Par jour', week: 'Par semaine', month: 'Par mois' }, v.period)),
       h('fieldset', null, h('legend', null, 'Couleur'),
         h('div', { class: 'swatches' }, ...['Vert', 'Bleu', 'Orange', 'Violet', 'Rose', 'Turquoise', 'Ocre', 'Gris'].map((label, i) =>
           h('label', { class: `col${i}` }, h('input', { type: 'radio', name: 'color', value: i, 'aria-label': label, checked: v.color === i }), h('i'))))),
       h('label', { class: 'check' },
-        h('input', { type: 'checkbox', name: 'shared', checked: !!v.shared, disabled: !session }),
+        h('input', { type: 'checkbox', name: 'shared', checked: !!v.shared && !!(session || habit), disabled: !session }),
         h('span', null, h('strong', null, 'Partager avec mon foyer'),
           h('span', { class: 'sub' }, session
             ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app.'
@@ -425,9 +434,9 @@ function openHabit(id, day) {
   const lastText = s.last ? relativeDay(s.last) : 'Jamais';
 
   const settings = () => {
-    const list = c.liveHabits(state);
+    const list = c.liveHabits(state).filter((x) => x.recurring === habit.recurring);
     const place = list.findIndex((x) => x.id === id);
-    const move = (step) => { moveHabit(id, step); refresh(); };
+    const move = (step) => { c.moveHabit(state, id, step); refresh(); };
     return h('div', null,
       h('h2', null, 'Réglages'),
       h('button', { class: 'btn', onclick: () => editHabit(state.habits[id]) }, 'Modifier l’habitude'),

@@ -169,3 +169,5 @@ h1 { padding-right: 44px; }
 #tabs .home { flex: 0 0 72px; display: grid; place-items: center; }
 .home svg { width: 25px; height: 25px; stroke-linecap: round; }
 .tag { display: inline-block; margin: 0 0 6px; padding: 2px 9px; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--danger); border: 1.5px solid; }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.idea { padding: 0 14px; border-radius: 22px; border: 1.5px dashed var(--muted); font-size: 15px; font-weight: 600; }

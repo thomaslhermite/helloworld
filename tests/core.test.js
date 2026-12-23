@@ -91,3 +91,15 @@ test('nombres saisis à la française', () => {
   assert.equal(c.parseNumber(' 10 000 '), 10000);
   for (const bad of ['', 'abc', '-1', '1,2,3', 'Infinity']) assert.equal(c.parseNumber(bad), null);
 });
+
+test('déplacer une habitude : seulement parmi celles de sa catégorie', () => {
+  const s = c.emptyState();
+  ['a', 'b', 'x', 'd'].forEach((id, order) => c.put(s, 'habits', habit({ id, order, recurring: id !== 'x' && id !== 'b' })));
+  const ids = () => c.liveHabits(s).map((h) => h.id).join('');
+  c.moveHabit(s, 'd', -1);
+  assert.equal(ids(), 'dbxa');
+  c.moveHabit(s, 'd', -1); // déjà en haut
+  assert.equal(ids(), 'dbxa');
+  c.moveHabit(s, 'b', 1);
+  assert.equal(ids(), 'dxba');
+});

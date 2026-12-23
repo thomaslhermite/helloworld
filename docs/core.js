@@ -6,7 +6,7 @@ export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 4;
+const SCHEMA = 5;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule.
@@ -246,6 +246,17 @@ export function eventsOn(state, day) {
   return [...habits, ...notes].filter((x) => x.day === day).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
+// Échange une de mes habitudes avec sa voisine de même catégorie : -1 vers le haut, 1 vers le bas.
+export function moveHabit(state, id, step) {
+  const list = liveHabits(state);
+  const group = list.filter((x) => x.recurring === state.habits[id].recurring);
+  const other = group[group.findIndex((x) => x.id === id) + step];
+  if (!other) return;
+  const [i, j] = [id, other.id].map((k) => list.findIndex((x) => x.id === k));
+  [list[i], list[j]] = [list[j], list[i]];
+  list.forEach((x, order) => { if (x.order !== order) put(state, 'habits', { id: x.id, order }); });
+}
+
 // --- Échanges avec le serveur ---
 
 export function outgoing(state, max = 500) {
@@ -347,6 +358,7 @@ export function normalize(raw) {
       order: num(h.order) ? h.order : 0,
       createdDay: isDay(h.createdDay) ? h.createdDay : dayKey(),
       at: num(h.at) ? h.at : null, // heure de création, inconnue pour les plus anciennes
+      recurring: !!h.recurring,
       archived: !!h.archived,
       shared: !!h.shared,
       deleted: !!h.deleted,
