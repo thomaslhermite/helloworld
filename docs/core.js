@@ -214,7 +214,7 @@ export function visibleAnecdotes(state) {
   const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
   return [
     ...Object.values(state.anecdotes).filter((a) => !a.deleted).map((a) => ({ ...a, mine: true })),
-    ...Object.values(state.shared.anecdotes).map((a) => ({ ...a, mine: false, author: names.get(a.ownerId) ?? 'Le foyer' })),
+    ...Object.values(state.shared.anecdotes).map((a) => ({ ...a, mine: false, author: names.get(a.ownerId) ?? 'Votre partenaire' })),
   ].map((a) => {
     const reactions = reactionsTo(state, a.id);
     const others = state.shared.votes.filter((v) => v.anecdoteId === a.id);
@@ -257,7 +257,7 @@ export function visibleTodos(state) {
   return [...new Set([...Object.keys(state.todos), ...Object.keys(state.shared.todos)])]
     .map((id) => newest(state.todos[id], state.shared.todos[id]))
     .filter((t) => !t.deleted)
-    .map((t) => ({ ...t, mine: !t.ownerId, author: names.get(t.ownerId) ?? 'Le foyer' }))
+    .map((t) => ({ ...t, mine: !t.ownerId, author: names.get(t.ownerId) ?? 'Votre partenaire' }))
     .sort((a, b) => b.urgent - a.urgent || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 

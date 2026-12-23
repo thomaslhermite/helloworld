@@ -1,8 +1,9 @@
-# Notre app famille
+# 50-50 Family
 
-App web pour iPhone : habitudes à compter ou à mesurer, anecdotes et tâches de la famille.
+App web pour iPhone : habitudes à compter ou à mesurer, anecdotes et tâches du couple.
 Elle s'installe sur l'écran d'accueil et fonctionne hors ligne. Le compte est facultatif : il sert
-à retrouver ses données ailleurs et à partager certaines habitudes avec son foyer.
+à retrouver ses données ailleurs et à partager avec son ou sa partenaire. Un couple = deux comptes au plus,
+et chaque couple a son espace, invisible pour les autres.
 
 L'app et les données sont hébergées sur votre compte Cloudflare.
 
@@ -15,7 +16,7 @@ Sans rien installer, depuis https://dash.cloudflare.com :
    déploiement `npx wrangler deploy`, et choisir comme branche de production celle qui contient ce code.
 3. Déployer. L'app est à l'adresse `https://habitudes.<votre-sous-domaine>.workers.dev`.
 4. **Créer votre compte dans l'app tout de suite** : le premier compte est libre, les suivants
-   demandent une invitation.
+   demandent une invitation. Ce premier compte peut inviter d'autres couples (**Roue > Inviter un couple**).
 
 La base de données est créée automatiquement. Ou, depuis un ordinateur : `npm install`, puis `npm run deploy`.
 Si l'envoi des fichiers est refusé (« Asset upload failed », par exemple derrière un proxy qui impose
@@ -57,8 +58,9 @@ Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et
 
 ## Partager des habitudes
 
-1. **Roue > Inviter quelqu'un** : la personne crée son compte avec le code (une seule utilisation, 7 jours).
-2. Dans le réglage d'une habitude, cocher **Partager avec mon foyer**.
+1. **Roue > Inviter mon/ma partenaire** : la personne crée son compte avec le code (une seule utilisation, 7 jours),
+   ou l'entre dans **J'ai reçu un code** si elle a déjà un compte. **Délier nos comptes** les sépare.
+2. Dans le réglage d'une habitude, cocher **Partager avec mon/ma partenaire**.
 
 Chacun fait ses propres saisies. Dans la catégorie **Récurrent**, le compteur d'une habitude partagée est commun :
 dès que l'un l'a fait, c'est fait pour tout le foyer. Pour une habitude partagée, les membres voient les totaux par jour des autres.
@@ -80,7 +82,8 @@ est commune : chaque membre peut la modifier ou la supprimer pour tout le foyer.
 - Sur iPhone, la dictée utilise le micro du clavier : celle de Safari ne marche qu'une fois par ouverture
   de l'app. Sur un autre appareil, un bouton **Dicter** utilise la reconnaissance vocale du navigateur.
 - Le titulaire du compte Cloudflare peut techniquement consulter toute la base.
-- Un mot de passe oublié ne peut pas être récupéré dans l'app.
+- Un mot de passe oublié se remplace avec le **code de secours** affiché à la création du compte. Sans ce code, le compte est perdu.
+- `docs/confidentialite.html` est un modèle : à compléter (nom, contact) avant d'ouvrir l'app au public.
 - **Roue > Exporter** enregistre une copie de ses données.
 
 ## Développement

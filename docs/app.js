@@ -99,6 +99,11 @@ async function exchange(userId) {
       rejected += reply.rejected.length;
       state = c.receive(state, sent, reply);
       writeJson(dataKey(userId), state);
+      const { email, admin } = reply.account ?? session;
+      if (session.email !== email || session.admin !== admin) {
+        setSession({ ...session, email, admin });
+        changed = true;
+      }
     } while (Object.keys(state.dirty).length);
     expired = false;
     syncStatus = rejected
@@ -274,6 +279,7 @@ function homeScreen() {
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+    emailCard() ?? '',
     h('h2', null, 'Urgent'),
     ...(urgent.length ? urgent.map((t) => h('div', { class: 'card urgent row' },
       h('button', { class: 'open grow', 'aria-label': `Modifier : ${t.text}`, 'data-key': `todo-${t.id}`, onclick: () => editNote('todos', t) },
@@ -459,7 +465,7 @@ function sharedLine(habit, day) {
   const others = c.memberTotals(state, habit).map((m) => `${m.name} : ${fmt(c.periodTotal(habit, m.totals, day))}`);
   return h('p', { class: 'shared' }, `Partagée${others.length ? ` · ${others.join(' · ')}` : ''}`);
 }
-const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'le foyer';
+const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'votre partenaire';
 
 function accountScreen() {
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -468,36 +474,67 @@ function accountScreen() {
     !installed && h('div', { class: 'card' },
       h('strong', null, 'Installer sur l’iPhone'),
       h('p', { class: 'muted' }, 'Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». Faites-le avant de saisir vos habitudes : l’app installée a son propre stockage, et Safari peut effacer celui d’un site non visité pendant 7 jours.')),
+    ...(session ? [emailCard(), coupleCard()] : []),
     h('div', { class: 'card' }, ...connectionCard()),
-    h('div', { class: 'card' },
-      h('strong', null, session ? 'Mon foyer' : 'Partager l’app'),
-      ...(session ? [
-        h('p', { class: 'muted' }, state.shared.members.length
-          ? `Avec vous : ${state.shared.members.map((m) => m.name).join(', ')}.` : 'Vous êtes la seule personne pour l’instant.',
-          ' Les membres voient les habitudes, les anecdotes et les tâches que vous partagez, et rien d’autre.'),
-        h('button', { class: 'btn', onclick: inviteSheet }, 'Inviter quelqu’un'),
-      ] : [
-        h('p', { class: 'muted' }, 'Le lien ne contient aucune de vos données. Pour partager des habitudes, connectez-vous puis invitez la personne.'),
-        h('button', { class: 'btn', onclick: () => shareLink('Une app pour les habitudes, les anecdotes et les tâches de la famille.', appUrl()) }, 'Envoyer le lien'),
-      ])),
+    session?.admin && h('div', { class: 'card' },
+      h('strong', null, 'Inviter un autre couple'),
+      h('p', { class: 'muted' }, 'Pour vos proches : ils auront leur propre espace. Vous ne verrez rien d’eux dans l’app, et eux rien de vous.'),
+      h('button', { class: 'btn', onclick: () => inviteSheet(true) }, 'Inviter un couple')),
     h('div', { class: 'card' },
       h('strong', null, 'Sauvegarde'),
       h('p', { class: 'muted' }, 'Enregistrez une copie de vos données dans un fichier, ou restaurez-la.'),
       h('button', { class: 'btn', onclick: exportData }, 'Exporter'),
       h('button', { class: 'btn', onclick: importData }, 'Restaurer')),
+    h('p', { class: 'center' }, privacyLink()),
   ].filter(Boolean);
+}
+
+const privacyLink = () => h('a', { href: 'confidentialite.html', target: '_blank' }, 'Confidentialité');
+
+// Ancien compte, créé avec un prénom seulement (`email` est absent tant que le serveur n'a pas répondu).
+function emailCard() {
+  if (!session || session.email !== null) return null;
+  return h('div', { class: 'card' },
+    h('strong', null, 'Ajoutez votre e-mail'),
+    h('p', { class: 'muted' }, 'Il remplace votre prénom pour vous connecter. Vos données ne changent pas.'),
+    h('button', { class: 'btn primary', onclick: emailSheet }, 'Ajouter mon e-mail'));
+}
+
+function coupleCard() {
+  const others = state.shared.members;
+  const person = (name, side) => h('span', { class: `person ${side}` },
+    h('span', { class: 'face', 'aria-hidden': 'true' }, name ? [...name][0].toUpperCase() : '?'), h('strong', null, name ?? 'À inviter'));
+  // Même ordre et mêmes couleurs que le curseur de l'accueil.
+  const names = [session.name, ...others.map((m) => m.name)].sort((x, y) => x.localeCompare(y, 'fr'));
+  return h('div', { class: 'card' },
+    h('strong', null, 'Mon couple'),
+    h('div', { class: 'couple' }, person(names[0], 'left'), h('span', { class: 'heart', 'aria-hidden': 'true' }, others.length ? '❤️' : '···'),
+      ...(others.length ? names.slice(1).map((n) => person(n, 'right')) : [person(null, 'missing')])),
+    ...(others.length ? [
+      h('p', { class: 'muted' }, 'Vos comptes sont reliés. Personne d’autre ne peut vous rejoindre.'),
+      h('button', { class: 'link danger', onclick: unlink }, 'Délier nos comptes'),
+    ] : [
+      h('p', { class: 'muted' }, 'Il manque la personne avec qui vous partagez l’app.'),
+      h('button', { class: 'btn primary', onclick: () => inviteSheet() }, 'Inviter mon/ma partenaire'),
+      h('button', { class: 'btn', onclick: () => joinSheet() }, 'J’ai reçu un code'),
+    ]));
 }
 
 function connectionCard() {
   if (session) {
     return [
-      h('strong', null, 'Connecté'),
-      h('p', { class: 'muted' }, session.name),
+      h('strong', null, 'Mon compte'),
+      h('p', { class: 'muted' }, session.email ? `${session.name} · ${session.email}` : session.name),
       h('p', { class: 'muted', role: 'status' }, syncStatus || 'Synchronisation en attente.'),
       expired
         ? h('button', { class: 'btn primary', onclick: () => signInSheet() }, 'Se reconnecter')
         : h('button', { class: 'btn', 'data-key': 'sync', onclick: syncNow }, 'Synchroniser maintenant'),
-      h('button', { class: 'btn danger', onclick: signOut }, 'Se déconnecter'),
+      ...(session.email && !expired ? [
+        h('button', { class: 'btn', onclick: passwordSheet }, 'Changer mon mot de passe'),
+        h('button', { class: 'btn', onclick: newRecoverySheet }, 'Nouveau code de secours'),
+      ] : []),
+      h('button', { class: 'btn', onclick: signOut }, 'Se déconnecter'),
+      !expired && h('button', { class: 'btn danger', onclick: deleteAccountSheet }, 'Supprimer mon compte'),
     ];
   }
   return [
@@ -527,11 +564,11 @@ sheet.addEventListener('click', (e) => {
 sheet.addEventListener('close', () => {
   stopDictation?.(); document.body.append(toastBox); render(); });
 
-const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
+const field = (label, input, hint) => h('label', { class: 'field' }, h('span', null, label), input, hint && h('small', null, hint));
 const decimal = (n) => n == null ? '' : String(n).replace('.', ',');
 
 function deleteHabit(habit) {
-  const everyone = session && habit.shared ? ' Elle disparaîtra pour tout le foyer.' : '';
+  const everyone = session && habit.shared ? ' Elle disparaîtra pour vous deux.' : '';
   if (!confirm(`Supprimer « ${habit.name} » et tout son historique ?${everyone}`)) return;
   c.removeHabit(state, habit.id);
   save();
@@ -595,7 +632,7 @@ function editHabit(habit, preset) {
           h('label', { class: `col${i}` }, h('input', { type: 'radio', name: 'color', value: i, 'aria-label': label, checked: v.color === i }), h('i'))))),
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', name: 'shared', checked: !!v.shared && !!(session || habit), disabled: !session }),
-        h('span', null, h('strong', null, 'Partager avec mon foyer'),
+        h('span', null, h('strong', null, 'Partager avec mon/ma partenaire'),
           h('span', { class: 'sub' }, session
             ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app. Dans la catégorie Récurrent, le compteur est commun : dès que l’un l’a fait, c’est fait pour tous.'
             : 'Il faut d’abord se connecter, avec la roue en haut à droite de l’écran.'))),
@@ -666,7 +703,7 @@ function openHabit(id, day) {
         field('Jour', h('input', { name: 'day', type: 'date', max: today, value: day }))),
       error,
       h('button', { class: 'btn primary' }, 'Ajouter')),
-    h('h2', null, common ? 'Fréquence du foyer' : others.length ? 'Ma fréquence' : 'Fréquence'),
+    h('h2', null, common ? 'Notre fréquence' : others.length ? 'Ma fréquence' : 'Fréquence'),
     h('div', { class: 'stats' },
       stat(amount(habit, s.total7), 'sur 7 jours'),
       stat(amount(habit, s.perDay), s.span === 1 ? 'en moyenne par jour' : `par jour en moyenne (${s.span} j)`),
@@ -674,7 +711,7 @@ function openHabit(id, day) {
       s.streak == null ? stat(lastText, 'dernière saisie') : stat(plural(s.streak, c.PERIODS[habit.period]), 'd’affilée dans l’objectif')),
     h('h2', null, { day: '14 derniers jours', week: '12 dernières semaines', month: '12 derniers mois' }[habit.period]),
     h('div', { class: `col${habit.color}` }, ...chart(habit, totals, today)),
-    ...(others.length ? [h('h2', null, 'Le foyer'), h('div', { class: 'stats' }, ...others.map((m) => {
+    ...(others.length ? [h('h2', null, 'Mon/ma partenaire'), h('div', { class: 'stats' }, ...others.map((m) => {
       const o = c.stats(habit, m.totals, today);
       return h('div', { class: 'stat' }, h('b', null, m.name),
         h('span', { class: 'muted' }, `${progressText(common ? { ...habit, goal: null } : habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
@@ -758,7 +795,7 @@ function todosScreen() {
     h('button', { class: 'btn', 'data-key': 'todo-review', disabled: !all.length, onclick: () => review('todos') },
       `Passer en revue (${all.length})`),
     h('div', { class: 'anecdotes' }, ...all.map((t) => todoCard(t))),
-    !all.length && h('p', { class: 'muted empty' }, 'Rien à faire. Les tâches partagées sont communes : chacun peut les modifier ou les supprimer pour tout le foyer.'),
+    !all.length && h('p', { class: 'muted empty' }, 'Rien à faire. Les tâches partagées sont communes : chacun peut les modifier ou les supprimer pour tous les deux.'),
   ].filter(Boolean);
 }
 
@@ -771,7 +808,7 @@ function anecdotesScreen() {
     h('button', { class: 'btn', 'data-key': 'week', disabled: !week.length, onclick: () => review('anecdotes') },
       `Consulter la dernière semaine (${week.length})`),
     h('div', { class: 'anecdotes' }, ...all.slice(0, shownAnecdotes).map(anecdoteCard)),
-    !all.length && h('p', { class: 'muted empty' }, 'Dictez ou écrivez un petit moment à ne pas oublier. Vos anecdotes et celles que votre foyer partage apparaîtront ici.'),
+    !all.length && h('p', { class: 'muted empty' }, 'Dictez ou écrivez un petit moment à ne pas oublier. Vos anecdotes et celles que votre partenaire partage apparaîtront ici.'),
     all.length > shownAnecdotes && h('button', { class: 'btn', onclick: () => { shownAnecdotes += 30; render(); } }, 'Afficher plus'),
   ].filter(Boolean);
 }
@@ -844,7 +881,7 @@ function editNote(kind, a) {
         h('span', null, h('strong', null, 'Urgente'), h('span', { class: 'sub' }, 'Affichée en haut de l’accueil.'))) : '',
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', name: 'shared', checked: shared && !!session, disabled: !session || !!a?.ownerId }),
-        h('span', null, h('strong', null, 'Partager avec mon foyer'), h('span', { class: 'sub' }, hint))),
+        h('span', null, h('strong', null, 'Partager avec mon/ma partenaire'), h('span', { class: 'sub' }, hint))),
       error,
       h('button', { class: 'btn primary' }, 'Enregistrer')),
     a ? h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => { const undo = discard(kind, a); sheet.close(); toast(words.removed, undo); } }, 'Supprimer') : '');
@@ -909,7 +946,7 @@ function review(kind, everything = false) {
     }
     const drop = todos || a.mine ? 'Supprimer' : 'Masquer';
     const keepText = todos ? 'Conserver' : 'Garder ♥';
-    const note = todos ? (a.shared && session ? 'Tâche commune : la supprimer la retire pour tout le foyer.' : '')
+    const note = todos ? (a.shared && session ? 'Tâche commune : la supprimer la retire pour vous deux.' : '')
       : a.mine ? '' : `Masquer la retire de votre app ; ${a.author} la garde.`;
     const card = h('article', { class: 'card swipe', tabindex: 0 },
       h('span', { class: 'stamp keep', 'aria-hidden': 'true' }, keepText),
@@ -968,31 +1005,134 @@ function swipe(card, go) {
 
 // --- Compte ---
 
-function signInSheet(create = false) {
+// Feuille avec un formulaire : `send` reçoit les valeurs ; son erreur s'affiche au-dessus du bouton.
+function formSheet(title, content, submit, send, ...after) {
   const error = h('p', { class: 'error', role: 'alert' });
   const onsubmit = async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target));
-    const button = e.target.querySelector('.primary');
+    const button = e.target.querySelector('[type=submit]');
     button.disabled = true;
     error.textContent = '';
     try {
-      signedIn(await api(create ? 'signup' : 'login', body));
+      await send(Object.fromEntries(new FormData(e.target)));
     } catch (err) {
+      if (!err.code) throw err;
       error.textContent = err.message;
+    } finally {
+      button.disabled = false;
     }
-    button.disabled = false;
   };
-  openSheet(create ? 'Créer un compte' : 'Connexion', h('form', { onsubmit, novalidate: true },
-    field('Prénom', h('input', { name: 'name', autocomplete: 'username', maxlength: 40, value: session?.name })),
-    field('Mot de passe', h('input', { name: 'password', type: 'password', autocomplete: create ? 'new-password' : 'current-password' })),
-    create && h('p', { class: 'muted' }, '10 caractères au moins. Notez-le : il ne peut pas être récupéré.') || '',
-    create && field('Code d’invitation', h('input', { name: 'code', autocomplete: 'off', autocapitalize: 'characters', value: invitation })) || '',
-    create && h('p', { class: 'muted' }, 'Laissez vide pour le tout premier compte.') || '',
-    error,
-    h('button', { class: 'btn primary' }, create ? 'Créer mon compte' : 'Se connecter')),
-  h('button', { class: 'btn', style: { marginTop: '10px' }, onclick: () => signInSheet(!create) },
-    create ? 'J’ai déjà un compte' : 'Créer un compte'));
+  openSheet(title, h('form', { onsubmit, novalidate: true }, ...content, error, h('button', { class: 'btn primary', type: 'submit' }, submit)), ...after);
+}
+const emailField = (value) => field('E-mail', h('input', { name: 'email', type: 'email', autocomplete: 'username', autocapitalize: 'none', maxlength: 200, value }));
+const passwordField = (name = 'password', label = 'Mot de passe', isNew = false) =>
+  field(label, h('input', { name, type: 'password', autocomplete: isNew ? 'new-password' : 'current-password' }), isNew && '10 caractères au moins.');
+const codeField = (label, value) => field(label, h('input', { name: 'code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', value }));
+const otherChoice = (text, onclick) => h('button', { class: 'btn', style: { marginTop: '10px' }, onclick }, text);
+
+function signInSheet(create = false) {
+  if (create) {
+    return formSheet('Créer un compte', [
+      field('Prénom', h('input', { name: 'name', autocomplete: 'given-name', maxlength: 40 }), 'Affiché à votre partenaire et sur le curseur.'),
+      emailField(),
+      passwordField('password', 'Mot de passe', true),
+      codeField('Code d’invitation', invitation),
+      h('p', { class: 'muted' }, 'Reçu de votre partenaire, ou de la personne qui vous fait découvrir l’app. ', privacyLink()),
+    ], 'Créer mon compte', async (body) => signedIn(await api('signup', body)), otherChoice('J’ai déjà un compte', () => signInSheet()));
+  }
+  formSheet('Connexion', [
+    emailField(session?.email ?? session?.name),
+    h('p', { class: 'muted' }, 'Ancien compte sans e-mail : entrez votre prénom.'),
+    passwordField(),
+  ], 'Se connecter', async (body) => signedIn(await api('login', body)),
+  otherChoice('Mot de passe oublié', recoverSheet), !session && otherChoice('Créer un compte', () => signInSheet(true)) || '');
+}
+
+function recoverSheet() {
+  formSheet('Mot de passe oublié', [
+    emailField(session?.email),
+    codeField('Code de secours'),
+    passwordField('password', 'Nouveau mot de passe', true),
+    h('p', { class: 'muted' }, 'Vos autres appareils seront déconnectés, et vous recevrez un nouveau code de secours.'),
+  ], 'Changer mon mot de passe', async (body) => signedIn(await api('recover', body)));
+}
+
+function recoverySheet(code) {
+  const next = h('button', { class: 'btn primary', disabled: true, onclick: () => { sheet.close(); sheet.replaceChildren(); } }, 'Continuer');
+  openSheet('Votre code de secours',
+    h('p', { class: 'muted' }, 'Il sert à choisir un nouveau mot de passe si vous oubliez le vôtre. Il ne sera plus affiché ensuite. Sans lui, un mot de passe oublié ne peut pas être récupéré.'),
+    h('p', { class: 'code' }, code),
+    h('button', {
+      class: 'btn',
+      onclick: () => navigator.clipboard.writeText(code).then(() => toast('Code copié'), () => toast('Appuyez longuement sur le code pour le copier.')),
+    }, 'Copier'),
+    navigator.share && h('button', {
+      class: 'btn', style: { marginTop: '10px' },
+      onclick: () => navigator.share({ text: `50-50 Family, code de secours : ${code}` }).catch(() => {}),
+    }, 'Enregistrer ou envoyer…') || '',
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'kept', onchange: (e) => { next.disabled = !e.target.checked; } }),
+      h('span', null, h('strong', null, 'J’ai mis ce code en lieu sûr'))),
+    next);
+}
+
+function emailSheet() {
+  formSheet('Ajouter mon e-mail', [
+    emailField(),
+    h('p', { class: 'muted' }, 'Il sert seulement à vous connecter. Votre partenaire ne le voit pas. Vérifiez-le bien : il ne se change pas ensuite.'),
+  ], 'Enregistrer', async (body) => {
+    const { email, recovery } = await api('email', body);
+    setSession({ ...session, email });
+    render();
+    recoverySheet(recovery);
+  });
+}
+
+function passwordSheet() {
+  formSheet('Changer mon mot de passe', [passwordField('password', 'Mot de passe actuel'), passwordField('next', 'Nouveau mot de passe', true),
+    h('p', { class: 'muted' }, 'Vos autres appareils seront déconnectés.')], 'Changer mon mot de passe', async (body) => {
+    await api('password', body);
+    sheet.close();
+    toast('Mot de passe changé');
+  });
+}
+
+function newRecoverySheet() {
+  formSheet('Nouveau code de secours', [h('p', { class: 'muted' }, 'L’ancien code ne marchera plus.'), passwordField()],
+    'Afficher un nouveau code', async (body) => recoverySheet((await api('recovery', body)).recovery));
+}
+
+function joinSheet(code) {
+  formSheet('Relier nos comptes', [
+    h('p', { class: 'muted' }, 'Entrez le code que votre partenaire vous a envoyé. Vous verrez alors chacun ce que l’autre partage.'),
+    codeField('Code de votre partenaire', code),
+  ], 'Relier nos comptes', async (body) => {
+    await api('join', body);
+    sheet.close();
+    await syncNow();
+    toast('Vos comptes sont reliés');
+  });
+}
+
+async function unlink() {
+  if (!confirm('Délier vos deux comptes ?\n\nChacun garde ce qu’il a créé et ne voit plus rien de l’autre. Les habitudes et les tâches créées par l’autre disparaîtront de votre app.')) return;
+  try { await api('unlink'); } catch (e) { return toast(e.message); }
+  await syncNow();
+  toast('Comptes déliés');
+}
+
+function deleteAccountSheet() {
+  formSheet('Supprimer mon compte', [
+    h('p', null, 'Votre compte, vos habitudes, vos anecdotes et vos tâches seront effacés, y compris celles que vous partagez. C’est définitif.'),
+    h('p', { class: 'muted' }, 'Pour en garder une copie, touchez d’abord « Exporter » dans les réglages.'),
+    passwordField(),
+  ], 'Supprimer définitivement', async (body) => {
+    const { userId } = session;
+    await api('delete', body);
+    clearTimeout(syncTimer);
+    forget(userId, true);
+    sheet.close();
+    toast('Compte supprimé');
+  });
 }
 
 function signedIn(s) {
@@ -1000,7 +1140,7 @@ function signedIn(s) {
     const local = session ? c.emptyState() : state;
     const hasLocal = c.KINDS.some((kind) => Object.values(local[kind]).some((x) => !x.deleted));
     const move = hasLocal && confirm(`Ajouter les données déjà saisies sur ce téléphone au compte de ${s.name} ?\n\n« Annuler » les laisse de côté, sans les effacer.`);
-    setSession(s);
+    setSession({ userId: s.userId, name: s.name });
     state = load(s.userId);
     if (move) {
       state = c.merge(state, local, { send: true });
@@ -1010,8 +1150,21 @@ function signedIn(s) {
   }
   expired = false;
   syncStatus = 'Synchronisation…';
-  sheet.close();
+  if (s.recovery) recoverySheet(s.recovery);
+  else sheet.close();
+  render();
   syncNow();
+}
+
+// Retire le compte de ce téléphone.
+function forget(userId, withData) {
+  setSession(null);
+  if (withData) localStorage.removeItem(dataKey(userId));
+  for (const kind of Object.keys(NOTES)) localStorage.removeItem(draftKey(kind, userId));
+  state = load();
+  syncStatus = '';
+  expired = false;
+  render();
 }
 
 async function signOut() {
@@ -1021,13 +1174,7 @@ async function signOut() {
   if (session?.userId !== old.userId) return;
   const kept = Object.keys(state.dirty).length > 0;
   if (kept && !confirm('Certaines saisies n’ont pas été envoyées. Elles resteront sur ce téléphone et repartiront à votre prochaine connexion. Se déconnecter ?')) return;
-  setSession(null);
-  if (!kept) localStorage.removeItem(dataKey(old.userId));
-  for (const kind of Object.keys(NOTES)) localStorage.removeItem(draftKey(kind, old.userId));
-  state = load();
-  syncStatus = '';
-  expired = false;
-  render();
+  forget(old.userId, !kept);
   api('logout').catch(() => {});
 }
 
@@ -1035,26 +1182,30 @@ async function signOut() {
 
 const appUrl = () => location.origin + location.pathname;
 
-async function inviteSheet() {
+async function inviteSheet(newCouple = false) {
   let code;
-  try { ({ code } = await api('invite')); } catch (e) { return toast(e.message); }
+  try { ({ code } = await api('invite', { newCouple })); } catch (e) { return toast(e.message); }
   const url = `${appUrl()}#invitation-${code}`;
-  openSheet('Inviter quelqu’un',
-    h('p', null, 'Cette personne pourra créer son compte et voir les habitudes que vous partagez. Le code sert une seule fois, pendant 7 jours.'),
+  const where = 'Dans l’app : la roue en haut à droite, puis « Créer un compte »';
+  openSheet(newCouple ? 'Inviter un couple' : 'Inviter mon/ma partenaire',
+    h('p', null, newCouple
+      ? 'Envoyez ce code à l’une des deux personnes. Une fois son compte créé, elle invitera l’autre elle-même. Le code sert une seule fois, pendant 7 jours.'
+      : 'Vous verrez chacun ce que l’autre partage. Le code sert une seule fois, pendant 7 jours.'),
     h('p', { class: 'code' }, code),
     h('ol', { class: 'muted' },
-      h('li', null, 'Elle ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil.'),
-      h('li', null, 'Elle ouvre l’app depuis la nouvelle icône.'),
-      h('li', null, 'Elle touche la roue en haut à droite, puis « Créer un compte », et entre le code.')),
+      h('li', null, 'Ouvrir le lien dans Safari, puis Partager > Sur l’écran d’accueil.'),
+      h('li', null, 'Ouvrir l’app depuis la nouvelle icône.'),
+      h('li', null, 'Toucher la roue en haut à droite, puis « Créer un compte », et entrer le code.'),
+      !newCouple && h('li', null, 'Avec un compte déjà créé : la roue, puis « J’ai reçu un code ».')),
     h('button', {
       class: 'btn primary',
-      onclick: () => shareLink(`Rejoins-moi sur Notre app famille. Ouvre le lien dans Safari, puis Partager > Sur l’écran d’accueil. Dans l’app : la roue en haut à droite, puis « Créer un compte », avec le code ${code}.`, url),
+      onclick: () => shareLink(`${newCouple ? 'Découvrez' : 'Rejoins-moi sur'} 50-50 Family. ${newCouple ? 'Ouvrez' : 'Ouvre'} le lien dans Safari, puis Partager > Sur l’écran d’accueil. ${where}, avec le code ${code}.`, url),
     }, 'Envoyer l’invitation'));
 }
 
 async function shareLink(text, url) {
   try {
-    if (navigator.share) return await navigator.share({ title: 'Notre app famille', text, url });
+    if (navigator.share) return await navigator.share({ title: '50-50 Family', text, url });
     await navigator.clipboard.writeText(`${text} ${url}`);
     toast('Texte copié');
   } catch (e) {
@@ -1063,7 +1214,7 @@ async function shareLink(text, url) {
 }
 
 async function exportData() {
-  const file = new File([JSON.stringify(Object.fromEntries(c.KINDS.map((kind) => [kind, state[kind]])))], `app-famille-${c.dayKey()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(Object.fromEntries(c.KINDS.map((kind) => [kind, state[kind]])))], `50-50-family-${c.dayKey()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -1105,7 +1256,10 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('online', syncNow);
 setInterval(() => { if (!document.hidden) syncNow(); }, 60000); // saisies des autres membres
 
-if (invitation && !session) { tab = 'account'; render(); signInSheet(true); } else render();
+if (invitation) tab = 'account';
+render();
+if (invitation && !session) signInSheet(true);
+else if (invitation && !state.shared.members.length) joinSheet(invitation);
 syncNow();
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});

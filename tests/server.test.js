@@ -47,28 +47,36 @@ const today = c.dayKey();
 const pass = 'un bon mot de passe';
 let lui, elle;
 
+const cookieOf = (account) => account.setCookie.split(';')[0];
+const as = (account) => ({ cookie: cookieOf(account) });
+const signup = (name, code, email = `${name}@exemple.fr`) => post('signup', { name, email, password: pass, code });
+
 test('comptes : premier libre, suivants sur invitation à usage unique', async () => {
   assert.equal((await post('sync')).status, 401);
-  assert.equal((await post('signup', { name: 'Lui', password: 'court' })).error, 'weak_password');
-  assert.equal((await post('signup', { name: 'Lui', password: pass }, { origin: 'https://ailleurs.test' })).error, 'origin');
-  lui = await post('signup', { name: 'Lui', password: pass });
+  assert.equal((await post('signup', { name: 'Lui', email: 'lui@exemple.fr', password: 'court' })).error, 'weak_password');
+  assert.equal((await signup('Lui', '', 'pas un e-mail')).error, 'bad_email');
+  assert.equal((await post('signup', { name: 'Lui', email: 'lui@exemple.fr', password: pass }, { origin: 'https://ailleurs.test' })).error, 'origin');
+  lui = await signup('Lui');
   assert.equal(lui.status, 200);
   assert.match(lui.setCookie, /HttpOnly; Secure; SameSite=Strict/);
-  assert.equal((await post('signup', { name: 'Intrus', password: pass })).error, 'bad_invite');
-  const { code } = await post('invite', {}, { cookie: lui.setCookie.split(';')[0] });
-  assert.equal((await post('signup', { name: 'LUI', password: pass, code })).error, 'name_taken');
-  elle = await post('signup', { name: 'Elle', password: pass, code: code.toLowerCase() });
+  assert.match(lui.recovery, /^\w{4}-\w{4}-\w{4}$/);
+  assert.equal((await signup('Intrus')).error, 'bad_invite');
+  const { code } = await post('invite', {}, as(lui));
+  const { code: spare } = await post('invite', {}, as(lui));
+  assert.equal((await signup('Elle', code, 'LUI@exemple.fr')).error, 'email_taken');
+  elle = await signup('Elle', code.toLowerCase());
   assert.equal(elle.status, 200);
-  assert.equal((await post('signup', { name: 'Intrus', password: pass, code })).error, 'bad_invite');
+  for (const c of [code, spare]) assert.equal((await signup('Intrus', c)).error, 'bad_invite', 'jamais de troisième personne');
+  assert.equal((await post('invite', {}, as(lui))).error, 'couple_full');
+  assert.equal((await post('invite', { newCouple: true }, as(elle))).error, 'forbidden');
 });
 
 test('connexion : mot de passe vérifié, déconnexion effective', async () => {
-  assert.equal((await post('login', { name: 'lui', password: 'faux' })).error, 'invalid_credentials');
-  const s = await post('login', { name: ' lui ', password: pass });
+  assert.equal((await post('login', { email: 'lui@exemple.fr', password: 'faux' })).error, 'invalid_credentials');
+  const s = await post('login', { email: ' Lui@Exemple.fr ', password: pass });
   assert.equal(s.userId, lui.userId);
-  const cookie = s.setCookie.split(';')[0];
-  await post('logout', {}, { cookie });
-  assert.equal((await post('sync', {}, { cookie })).status, 401);
+  await post('logout', {}, as(s));
+  assert.equal((await post('sync', {}, as(s))).status, 401);
 });
 
 test('partage : seul ce qui est partagé est visible, chacun garde ses saisies', async () => {
@@ -181,8 +189,109 @@ test('tâches : communes si partagées, privées sinon', async () => {
   assert.deepEqual([texts(a), texts(b)], [['cadeau secret', 'pain complet'], []]);
 });
 
+test('deux couples ne voient ni ne modifient rien l’un de l’autre', async () => {
+  const { code } = await post('invite', { newCouple: true }, as(lui));
+  const laure = await signup('Elle', code, 'laure@exemple.fr'); // même prénom : permis
+  assert.equal(laure.status, 200);
+  const seb = await signup('Seb', (await post('invite', {}, as(laure))).code);
+  const a = device(lui), l = device(laure), s = device(seb);
+  await a.sync();
+  c.put(a.state, 'habits', habit('menage', { shared: true, recurring: true }));
+  c.addEntry(a.state, 'menage', today, 1);
+  const drole = c.addAnecdote(a.state, 'histoire du couple un', true);
+  const pain = c.addTodo(a.state, 'tâche du couple un', true);
+  await a.sync();
+
+  // En devinant les identifiants, et en se disant propriétaire ou non.
+  c.addEntry(l.state, 'menage', today, 50);
+  c.react(l.state, drole.id, { vote: true });
+  c.put(l.state, 'todos', { ...pain, ownerId: lui.userId, text: 'piraté' });
+  c.put(l.state, 'habits', habit('menage', { shared: true, updatedAt: Date.now() + 1e9 }));
+  const reply = await l.sync();
+  assert.deepEqual(reply.shared.members.map((m) => m.name), ['Seb']);
+  assert.ok(!JSON.stringify(reply).includes('couple un'));
+  for (const d of [l, s]) {
+    const { shared } = await post('sync', {}, { cookie: d.cookie });
+    assert.deepEqual([shared.habits, shared.totals, shared.anecdotes, shared.todos, shared.votes], [[], [], [], [], []]);
+    assert.ok(!JSON.stringify(shared).includes('exemple.fr'), 'les e-mails ne sont pas transmis');
+  }
+  const { shared, todos, habits } = await post('sync', {}, as(lui));
+  assert.deepEqual(shared.members.map((m) => m.id), [elle.userId]);
+  assert.ok(!shared.totals.some((t) => t.total === 50) && !shared.votes.some((v) => v.userId === laure.userId));
+  assert.deepEqual([todos[pain.id].text, habits.menage.goal], ['tâche du couple un', 2]);
+  assert.equal((await post('invite', { newCouple: true }, as(laure))).error, 'forbidden');
+});
+
+test('délier puis relier deux comptes', async () => {
+  const [laure, seb] = await Promise.all(['laure', 'seb'].map((n) => post('login', { email: `${n}@exemple.fr`, password: pass })));
+  const l = device(laure), s = device(seb);
+  const todo = c.addTodo(l.state, 'pour nous deux', true);
+  c.put(l.state, 'habits', habit('vaisselle', { shared: true, recurring: true }));
+  await l.sync(); await s.sync();
+  c.addEntry(s.state, 'vaisselle', today, 1);
+  await s.sync(); await l.sync();
+  assert.equal(c.memberTotals(l.state, l.state.habits.vaisselle)[0].totals.get(today), 1);
+
+  assert.equal((await post('unlink', {}, as(seb))).status, 200);
+  c.editTodo(s.state, todo.id, { text: 'encore modifiable ?' });
+  await s.sync(); await l.sync();
+  for (const d of [l, s]) assert.deepEqual([d.state.shared.members, d.state.shared.totals, d.state.shared.todos], [[], [], {}]);
+  assert.equal(l.state.todos[todo.id].text, 'pour nous deux');
+  assert.equal(c.habitEntries(s.state, 'vaisselle').length, 1, 'chacun garde ses saisies');
+
+  assert.equal((await post('join', { code: 'FAUX' }, as(seb))).error, 'bad_partner_code');
+  const nouveau = (await post('invite', { newCouple: true }, as(lui))).code;
+  assert.equal((await post('join', { code: nouveau }, as(seb))).error, 'bad_partner_code');
+  const { code } = await post('invite', {}, as(laure));
+  assert.equal((await post('join', { code }, as(elle))).error, 'couple_full');
+  assert.equal((await post('join', { code }, as(laure))).error, 'bad_partner_code', 'pas avec soi-même');
+  assert.equal((await post('join', { code }, as(seb))).status, 200);
+  await s.sync();
+  assert.deepEqual(c.visibleTodos(s.state).map((t) => t.text), ['pour nous deux']);
+});
+
+test('mot de passe : changement, code de secours', async () => {
+  const seb = await post('login', { email: 'seb@exemple.fr', password: pass });
+  const autre = await post('login', { email: 'seb@exemple.fr', password: pass });
+  assert.equal((await post('password', { password: 'faux', next: 'encore un bon' }, as(seb))).error, 'invalid_credentials');
+  assert.equal((await post('password', { password: pass, next: 'court' }, as(seb))).error, 'weak_password');
+  assert.equal((await post('password', { password: pass, next: 'encore un bon' }, as(seb))).status, 200);
+  assert.deepEqual([(await post('sync', {}, as(seb))).status, (await post('sync', {}, as(autre))).status], [200, 401]);
+
+  const { recovery } = await post('recovery', { password: 'encore un bon' }, as(seb));
+  const recover = (o) => post('recover', { email: 'seb@exemple.fr', code: recovery, password: pass, ...o });
+  assert.equal((await recover({ code: 'AAAA-BBBB-CCCC' })).error, 'bad_recovery');
+  assert.equal((await recover({ email: 'lui@exemple.fr' })).error, 'bad_recovery');
+  const back = await recover({ code: recovery.toLowerCase().replaceAll('-', ' ') });
+  assert.equal(back.userId, seb.userId);
+  assert.notEqual(back.recovery, recovery);
+  assert.equal((await recover()).error, 'bad_recovery', 'usage unique');
+  assert.equal((await post('sync', {}, as(seb))).status, 401);
+  assert.equal((await post('login', { email: 'seb@exemple.fr', password: pass })).status, 200);
+});
+
+test('supprimer un compte efface ses données et ne bloque pas les autres', async () => {
+  const [laure, seb] = await Promise.all(['laure', 'seb'].map((n) => post('login', { email: `${n}@exemple.fr`, password: pass })));
+  const s = device(seb);
+  await s.sync();
+  assert.equal((await post('delete', { password: 'faux' }, as(laure))).error, 'invalid_credentials');
+  c.addTodo(s.state, 'avant', true);
+  await s.sync();
+  const l = device(laure);
+  c.addTodo(l.state, 'le plus récent', true);
+  await l.sync(); await s.sync();
+  assert.equal((await post('delete', { password: pass }, as(laure))).status, 200);
+  assert.equal((await post('sync', {}, as(laure))).status, 401);
+  const s2 = device(seb);
+  await s2.sync();
+  c.addTodo(s2.state, 'après', true);
+  await s2.sync(); await s.sync();
+  assert.deepEqual(s.state.shared.members, []);
+  assert.deepEqual(c.visibleTodos(s.state).map((t) => t.text).sort(), ['après', 'avant'], 'le compteur de révisions n’a pas reculé');
+});
+
 test('essais de mot de passe limités', async () => {
   let last;
-  for (let i = 0; i < 25; i++) last = await post('login', { name: 'Elle', password: `faux${i}` });
+  for (let i = 0; i < 25; i++) last = await post('login', { email: 'elle@exemple.fr', password: `faux${i}` });
   assert.equal(last.error, 'rate_limit');
 });

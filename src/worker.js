@@ -1,11 +1,13 @@
 // Serveur : sert l'app (dossier docs/) et garde les données dans une base SQLite
-// (Durable Object). Une installation = un foyer : ses membres voient les habitudes partagées.
+// (Durable Object). Un compte appartient à un couple de deux personnes au plus ; rien ne
+// circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
 import { KINDS, normalize } from '../docs/core.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
 const MAX_BODY = 2_000_000;
+const COUPLE = 2;
 
 export default {
   async fetch(request, env) {
@@ -49,7 +51,29 @@ export class Store extends DurableObject {
       CREATE INDEX IF NOT EXISTS habits_rev ON habits (user_id, rev);
       CREATE INDEX IF NOT EXISTS entries_rev ON entries (user_id, rev);
       CREATE INDEX IF NOT EXISTS entries_habit ON entries (habit_id, day);
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     `);
+    ctx.storage.transactionSync(() => this.migrate());
+  }
+
+  // Avant les couples, une installation = un foyer. Les comptes existants restent reliés entre eux
+  // et peuvent inviter d'autres couples. `login` contient l'e-mail, ou le prénom d'un ancien compte.
+  migrate() {
+    if (this.rows("SELECT 1 FROM pragma_table_info('users') WHERE name = 'couple'").length) return;
+    this.sql.exec(`
+      ALTER TABLE users ADD COLUMN couple TEXT;
+      ALTER TABLE users ADD COLUMN recovery TEXT;
+      ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE invites ADD COLUMN couple TEXT;
+      CREATE INDEX users_couple ON users (couple);
+    `);
+    const couple = crypto.randomUUID();
+    this.sql.exec('UPDATE users SET couple = ?, admin = 1', couple);
+    this.sql.exec('UPDATE invites SET couple = ?', couple);
+    if (this.isFull(couple)) this.sql.exec('DELETE FROM invites');
+    // Compteur à part : supprimer un compte ne doit jamais faire reculer les révisions.
+    const rev = Math.max(...KINDS.map((table) => this.rows(`SELECT COALESCE(MAX(rev), 0) AS rev FROM ${table}`)[0].rev));
+    this.sql.exec("INSERT INTO meta VALUES ('rev', ?)", rev);
   }
 
   rows(query, ...args) {
@@ -69,17 +93,29 @@ export class Store extends DurableObject {
 
     if (route === 'signup') return this.signup(body, ip);
     if (route === 'login') return this.login(body, ip);
+    if (route === 'recover') return this.recover(body, ip);
 
     const tokenHash = token && await sha256(token);
     const [user] = tokenHash ? this.rows(
-      'SELECT users.id, users.name FROM sessions JOIN users ON users.id = user_id WHERE token = ? AND expires > ?', tokenHash, Date.now()) : [];
+      'SELECT users.id, users.name, users.login, users.couple, users.admin FROM sessions JOIN users ON users.id = user_id WHERE token = ? AND expires > ?', tokenHash, Date.now()) : [];
     if (!user) return json({ error: 'signed_out' }, 401);
 
     if (route === 'logout') {
       this.sql.exec('DELETE FROM sessions WHERE token = ?', tokenHash);
       return json({ ok: true }, 200, cookie('', 0));
     }
-    if (route === 'invite') return this.invite();
+    if (route === 'invite') return this.invite(user, body);
+    if (route === 'join') return this.join(user, body, ip);
+    if (route === 'unlink') return this.unlink(user);
+    if (route === 'email') return this.addEmail(user, body);
+    if (['password', 'recovery', 'delete'].includes(route)) {
+      const [row] = this.rows('SELECT * FROM users WHERE id = ?', user.id);
+      const refused = await this.verify(row, body.password, [`ip:${ip}`, `login:${user.login}`]);
+      if (refused) return refused;
+      if (route === 'password') return this.changePassword(user, body.next, tokenHash);
+      if (route === 'recovery') return json({ recovery: await this.newRecovery(user.id) });
+      return this.deleteAccount(user);
+    }
     if (route === 'sync') return this.sync(user, body);
     return json({ error: 'not_found' }, 404);
   }
@@ -97,59 +133,163 @@ export class Store extends DurableObject {
     }
   }
 
-  async signup({ name, password, code }, ip) {
+  async signup({ name, email, password, code }, ip) {
     name = String(name ?? '').trim().replace(/\s+/g, ' ');
+    const login = loginOf(email);
     if (!name || name.length > 40) return json({ error: 'bad_name' }, 400);
-    if (typeof password !== 'string' || password.length < 10 || password.length > 200) return json({ error: 'weak_password' }, 400);
+    if (!isEmail(login)) return json({ error: 'bad_email' }, 400);
+    if (!goodPassword(password)) return json({ error: 'weak_password' }, 400);
     if (this.blocked(`ip:${ip}`, 20)) return json({ error: 'rate_limit' }, 429);
-    const invite = String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     // Le tout premier compte est libre ; les suivants demandent une invitation.
-    const refusal = () => {
-      if (!this.rows('SELECT 1 FROM users LIMIT 1').length) return null;
-      if (!this.rows('SELECT 1 FROM invites WHERE code = ? AND expires > ?', invite, Date.now()).length) return ['bad_invite', 403];
-      if (this.rows('SELECT 1 FROM users WHERE login = ?', loginOf(name)).length) return ['name_taken', 409];
-      return null;
+    const check = () => {
+      const first = !this.rows('SELECT 1 FROM users LIMIT 1').length;
+      const invite = first ? null : this.findInvite(code);
+      if (!first && !invite) return { refusal: ['bad_invite', 403] };
+      if (this.rows('SELECT 1 FROM users WHERE login = ?', login).length) return { refusal: ['email_taken', 409] };
+      return { first, invite };
     };
     const salt = random(16);
-    const early = refusal();
-    const hash = early ? null : await derive(password, salt);
-    const late = early ?? refusal(); // revérifié : une autre inscription a pu passer pendant le calcul
-    if (late) {
+    let { refusal } = check();
+    const hash = refusal ? null : await derive(password, salt);
+    const now = refusal ? {} : check(); // revérifié : une autre inscription a pu passer pendant le calcul
+    refusal ??= now.refusal;
+    if (refusal) {
       this.failed(`ip:${ip}`);
-      return json({ error: late[0] }, late[1]);
+      return json({ error: refusal[0] }, refusal[1]);
     }
     const id = crypto.randomUUID();
-    this.sql.exec('INSERT INTO users VALUES (?, ?, ?, ?, ?)', id, name, loginOf(name), salt, hash);
-    this.sql.exec('DELETE FROM invites WHERE code = ?', invite);
-    return this.openSession({ id, name });
+    const couple = now.invite?.couple ?? crypto.randomUUID();
+    this.sql.exec('INSERT INTO users (id, name, login, salt, hash, couple, admin) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id, name, login, salt, hash, couple, now.first ? 1 : 0);
+    if (now.invite) this.useInvite(now.invite, couple);
+    return this.openSession({ id, name }, { recovery: await this.newRecovery(id) });
   }
 
-  async login({ name, password }, ip) {
-    const login = loginOf(String(name ?? '').trim().replace(/\s+/g, ' ')).slice(0, 80);
-    const keys = [`ip:${ip}`, `login:${login}`];
+  // Renvoie un refus, ou null si le mot de passe est bon.
+  async verify(user, password, keys) {
     if (this.blocked(keys[0], 20) || this.blocked(keys[1], 50)) return json({ error: 'rate_limit' }, 429);
     this.failed(...keys); // compté d'avance : des essais simultanés ne contournent pas la limite
-    const [user] = this.rows('SELECT * FROM users WHERE login = ?', login);
     const hash = await derive(String(password ?? '').slice(0, 200), user?.salt ?? 'x');
-    if (!user || !equal(hash, user.hash)) return json({ error: 'invalid_credentials' }, 401);
+    if (!user || !equal(hash, user.hash)) return json({ error: 'invalid_credentials' }, 403);
     this.sql.exec('DELETE FROM attempts WHERE key IN (?, ?)', ...keys);
-    return this.openSession(user);
+    return null;
   }
 
-  async openSession({ id, name }) {
+  async login({ email, name, password }, ip) {
+    const login = loginOf(email ?? name).slice(0, 200); // `name` : app pas encore à jour
+    const [user] = this.rows('SELECT * FROM users WHERE login = ?', login);
+    return await this.verify(user, password, [`ip:${ip}`, `login:${login}`]) ?? this.openSession(user);
+  }
+
+  // Mot de passe oublié : le code de secours en fixe un nouveau et ferme toutes les sessions.
+  async recover({ email, code, password }, ip) {
+    const login = loginOf(email).slice(0, 200);
+    if (!goodPassword(password)) return json({ error: 'weak_password' }, 400);
+    const keys = [`ip:${ip}`, `login:${login}`];
+    if (this.blocked(keys[0], 20) || this.blocked(keys[1], 50)) return json({ error: 'rate_limit' }, 429);
+    this.failed(...keys);
+    const salt = random(16);
+    const [given, hash] = await Promise.all([sha256(codeOf(code)), derive(password, salt)]);
+    const [user] = this.rows('SELECT id, name FROM users WHERE login = ? AND recovery = ?', login, given);
+    if (!user) return json({ error: 'bad_recovery' }, 403);
+    this.sql.exec('UPDATE users SET salt = ?, hash = ?, recovery = NULL WHERE id = ?', salt, hash, user.id);
+    this.sql.exec('DELETE FROM sessions WHERE user_id = ?', user.id);
+    this.sql.exec('DELETE FROM attempts WHERE key IN (?, ?)', ...keys);
+    return this.openSession(user, { recovery: await this.newRecovery(user.id) });
+  }
+
+  // Seule l'empreinte est gardée : le code n'est montré qu'une fois.
+  async newRecovery(id) {
+    const code = randomCode(12);
+    const hash = await sha256(code);
+    this.sql.exec('UPDATE users SET recovery = ? WHERE id = ?', hash, id);
+    return code.replace(/(.{4})(?=.)/g, '$1-');
+  }
+
+  async changePassword(user, next, tokenHash) {
+    if (!goodPassword(next)) return json({ error: 'weak_password' }, 400);
+    const salt = random(16);
+    const hash = await derive(next, salt);
+    this.sql.exec('UPDATE users SET salt = ?, hash = ? WHERE id = ?', salt, hash, user.id);
+    this.sql.exec('DELETE FROM sessions WHERE user_id = ? AND token <> ?', user.id, tokenHash);
+    return json({ ok: true });
+  }
+
+  // Ancien compte, connecté avec un prénom : l'e-mail le remplace, une seule fois.
+  async addEmail(user, { email }) {
+    const login = loginOf(email);
+    if (user.login.includes('@')) return json({ error: 'has_email' }, 409);
+    if (!isEmail(login)) return json({ error: 'bad_email' }, 400);
+    if (this.rows('SELECT 1 FROM users WHERE login = ?', login).length) return json({ error: 'email_taken' }, 409);
+    this.sql.exec('UPDATE users SET login = ? WHERE id = ?', login, user.id);
+    return json({ email: login, recovery: await this.newRecovery(user.id) });
+  }
+
+  deleteAccount(user) {
+    this.ctx.storage.transactionSync(() => {
+      for (const table of KINDS) this.sql.exec(`DELETE FROM ${table} WHERE user_id = ?`, user.id);
+      this.sql.exec('DELETE FROM sessions WHERE user_id = ?', user.id);
+      this.sql.exec('DELETE FROM users WHERE id = ?', user.id);
+      this.sql.exec('DELETE FROM invites WHERE couple = ?', user.couple);
+      // Le droit d'inviter d'autres couples ne doit pas disparaître avec son dernier titulaire.
+      if (user.admin && !this.rows('SELECT 1 FROM users WHERE admin = 1').length) {
+        this.sql.exec('UPDATE users SET admin = 1 WHERE couple = ?', user.couple);
+      }
+    });
+    return json({ ok: true }, 200, cookie('', 0));
+  }
+
+  async openSession({ id, name }, extra) {
     const token = random(32);
     const hash = await sha256(token);
     this.sql.exec('DELETE FROM sessions WHERE expires < ?', Date.now());
     this.sql.exec('INSERT INTO sessions VALUES (?, ?, ?)', hash, id, Date.now() + SESSION_DAYS * DAY);
-    return json({ userId: id, name }, 200, cookie(token, SESSION_DAYS * DAY / 1000));
+    return json({ userId: id, name, ...extra }, 200, cookie(token, SESSION_DAYS * DAY / 1000));
   }
 
-  invite() {
-    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sans I, O, 0, 1 ; 32 caractères
-    const code = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => letters[b % 32]).join('');
+  // --- Couples ---
+
+  isFull(couple) {
+    return this.rows('SELECT COUNT(*) AS n FROM users WHERE couple = ?', couple)[0].n >= COUPLE;
+  }
+
+  // `couple` vide : l'invitation crée un nouveau couple.
+  invite(user, { newCouple }) {
+    if (newCouple ? !user.admin : this.isFull(user.couple)) return json({ error: newCouple ? 'forbidden' : 'couple_full' }, 403);
+    const code = randomCode(10);
     this.sql.exec('DELETE FROM invites WHERE expires < ?', Date.now());
-    this.sql.exec('INSERT INTO invites VALUES (?, ?)', code, Date.now() + 7 * DAY);
+    this.sql.exec('INSERT INTO invites (code, expires, couple) VALUES (?, ?, ?)', code, Date.now() + 7 * DAY, newCouple ? null : user.couple);
     return json({ code });
+  }
+
+  findInvite(code) {
+    const [invite] = this.rows('SELECT code, couple FROM invites WHERE code = ? AND expires > ?', codeOf(code), Date.now());
+    return invite && !(invite.couple && this.isFull(invite.couple)) ? invite : null;
+  }
+  useInvite(invite, couple) {
+    this.sql.exec('DELETE FROM invites WHERE code = ?', invite.code);
+    if (this.isFull(couple)) this.sql.exec('DELETE FROM invites WHERE couple = ?', couple);
+  }
+
+  // Relie deux comptes existants.
+  join(user, { code }, ip) {
+    if (this.blocked(`ip:${ip}`, 20)) return json({ error: 'rate_limit' }, 429);
+    if (this.isFull(user.couple)) return json({ error: 'couple_full' }, 403);
+    const invite = this.findInvite(code);
+    if (!invite?.couple || invite.couple === user.couple) {
+      this.failed(`ip:${ip}`);
+      return json({ error: 'bad_partner_code' }, 403);
+    }
+    this.sql.exec('DELETE FROM invites WHERE couple = ?', user.couple);
+    this.sql.exec('UPDATE users SET couple = ? WHERE id = ?', invite.couple, user.id);
+    this.useInvite(invite, invite.couple);
+    return json({ ok: true });
+  }
+
+  // Chacun garde ce qu'il a créé et ne voit plus rien de l'autre.
+  unlink(user) {
+    this.sql.exec('UPDATE users SET couple = ? WHERE id = ?', crypto.randomUUID(), user.id);
+    return json({ ok: true });
   }
 
   // --- Données ---
@@ -159,8 +299,11 @@ export class Store extends DurableObject {
     const incoming = normalize(body);
     const cursor = Number(body.cursor) || 0;
     return this.ctx.storage.transactionSync(() => {
-      const lastRev = () => Math.max(...KINDS.map((table) => this.rows(`SELECT COALESCE(MAX(rev), 0) AS rev FROM ${table}`)[0].rev));
-      const rev = lastRev() + 1;
+      const last = this.rows("SELECT value FROM meta WHERE key = 'rev'")[0].value;
+      const writes = KINDS.some((table) => Object.keys(incoming[table]).length);
+      const rev = writes ? last + 1 : last;
+      if (writes) this.sql.exec("UPDATE meta SET value = ? WHERE key = 'rev'", rev);
+      const couple = new Set(this.rows('SELECT id FROM users WHERE couple = ?', user.couple).map((r) => r.id));
       const rejected = [];
       const mayWrite = (table, item) => {
         const [old] = this.rows(`SELECT user_id, updated FROM ${table} WHERE id = ?`, item.id);
@@ -191,8 +334,9 @@ export class Store extends DurableObject {
         let author = user.id;
         const [old] = this.rows('SELECT user_id, updated, data FROM todos WHERE id = ?', t.id);
         if (ownerId ? !old : old && old.user_id !== user.id) { if (old) rejected.push(t.id); continue; }
+        if (old && !couple.has(old.user_id)) continue; // autre couple, ou comptes déliés
         if (old && old.user_id !== user.id) {
-          // Tâche d'un autre membre : modifiable tant qu'il la partage, sans changer de propriétaire.
+          // Tâche de l'autre : modifiable tant qu'il la partage, sans changer de propriétaire.
           if (!JSON.parse(old.data).shared) continue;
           author = old.user_id;
           t.shared = true;
@@ -205,40 +349,51 @@ export class Store extends DurableObject {
         this.rows(`SELECT id, data FROM ${table} WHERE user_id = ? AND rev > ?`, user.id, cursor).map((r) => [r.id, JSON.parse(r.data)]));
       const stamp = this.sharedStamp(user);
       return json({
-        cursor: lastRev(), rejected, ...Object.fromEntries(KINDS.map((table) => [table, mine(table)])),
+        cursor: rev, rejected, account: { email: user.login.includes('@') ? user.login : null, admin: !!user.admin }, ...Object.fromEntries(KINDS.map((table) => [table, mine(table)])),
         shared: body.stamp === stamp ? null : this.sharedView(user, stamp),
       });
     });
   }
 
-  // Change dès que ce que voit `user` du foyer a pu changer.
+  // Change dès que ce que voit `user` de l'autre a pu changer.
   sharedStamp(user) {
-    const [r] = this.rows(`SELECT (SELECT COUNT(*) FROM users) AS n, (SELECT MAX(rev) FROM habits) AS h,
-      (SELECT MAX(rev) FROM entries WHERE user_id <> ?) AS e, (SELECT MAX(rev) FROM anecdotes) AS a, (SELECT MAX(rev) FROM todos) AS t,
-      (SELECT MAX(rev) FROM reactions WHERE user_id <> ?) AS r`, user.id, user.id);
-    return [r.n, r.h, r.e, r.a, r.t, r.r].map((x) => x ?? 0).join('.');
+    const members = this.members(user).map((m) => m.id);
+    const max = (table, ids) => Math.max(0, ...ids.map((id) => this.rows(`SELECT MAX(rev) AS rev FROM ${table} WHERE user_id = ?`, id)[0].rev ?? 0));
+    const all = [user.id, ...members];
+    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), max('todos', all), max('reactions', members)].join('.');
+  }
+  members(user) {
+    return this.rows('SELECT id, name FROM users WHERE couple = ? AND id <> ? ORDER BY name', user.couple, user.id);
   }
 
-  // Seule porte vers les données des autres : les habitudes partagées, en totaux par jour,
+  // Seule porte vers les données de l'autre : les habitudes partagées, en totaux par jour,
   // les anecdotes et les tâches partagées, et les votes sur ce que `user` a le droit de lire.
   sharedView(user, stamp) {
-    const members = this.rows('SELECT id, name FROM users WHERE id <> ? ORDER BY name', user.id);
-    const habits = this.rows('SELECT user_id, data FROM habits WHERE visible = 1 AND user_id <> ?', user.id)
+    const theirs = '(SELECT id FROM users WHERE couple = ? AND id <> ?)';
+    const them = [user.couple, user.id];
+    const habits = this.rows(`SELECT user_id, data FROM habits WHERE visible = 1 AND user_id IN ${theirs}`, ...them)
       .map((r) => ({ ...JSON.parse(r.data), ownerId: r.user_id }));
     const totals = this.rows(`SELECT e.habit_id AS habitId, e.user_id AS userId, e.day, ROUND(SUM(e.value), 2) AS total
       FROM entries e JOIN habits h ON h.id = e.habit_id
-      WHERE h.visible = 1 AND e.deleted = 0 AND e.user_id <> ? AND e.day >= ?
-      GROUP BY e.habit_id, e.user_id, e.day`, user.id, new Date(Date.now() - 400 * DAY).toISOString().slice(0, 10));
-    const latest = (table) => this.rows(`SELECT user_id, data FROM ${table} WHERE visible = 1 AND user_id <> ? ORDER BY at DESC LIMIT 500`, user.id)
+      WHERE h.visible = 1 AND e.deleted = 0 AND e.user_id IN ${theirs} AND (h.user_id = ? OR h.user_id IN ${theirs}) AND e.day >= ?
+      GROUP BY e.habit_id, e.user_id, e.day`, ...them, user.id, ...them, new Date(Date.now() - 400 * DAY).toISOString().slice(0, 10));
+    const latest = (table) => this.rows(`SELECT user_id, data FROM ${table} WHERE visible = 1 AND user_id IN ${theirs} ORDER BY at DESC LIMIT 500`, ...them)
       .map((r) => ({ ...JSON.parse(r.data), ownerId: r.user_id }));
     const votes = this.rows(`SELECT DISTINCT r.anecdote_id AS anecdoteId, r.user_id AS userId
       FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
-      WHERE r.vote = 1 AND r.user_id <> ? AND (a.visible = 1 OR a.user_id = ?)`, user.id, user.id);
-    return { stamp, members, habits, totals, anecdotes: latest('anecdotes'), todos: latest('todos'), votes };
+      WHERE r.vote = 1 AND r.user_id IN ${theirs} AND (a.user_id = ? OR (a.visible = 1 AND a.user_id IN ${theirs}))`, ...them, user.id, ...them);
+    return { stamp, members: this.members(user), habits, totals, anecdotes: latest('anecdotes'), todos: latest('todos'), votes };
   }
 }
 
-const loginOf = (name) => name.normalize('NFKC').toLowerCase();
+const loginOf = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').normalize('NFKC').toLowerCase();
+const isEmail = (login) => login.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login);
+const goodPassword = (p) => typeof p === 'string' && p.length >= 10 && p.length <= 200;
+const codeOf = (text) => String(text ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const randomCode = (length) => {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sans I, O, 0, 1 ; 32 caractères
+  return [...crypto.getRandomValues(new Uint8Array(length))].map((b) => letters[b % 32]).join('');
+};
 
 function json(data, status = 200, setCookie) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...(setCookie && { 'Set-Cookie': setCookie }) } });
