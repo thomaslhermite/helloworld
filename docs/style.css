@@ -276,7 +276,7 @@ a { color: var(--accent); }
 .meals { padding: 2px 14px; }
 .meal { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 9px 0; text-align: left; border-bottom: 1px solid var(--line); }
 .meal:last-child { border: 0; }
-.meal .when { flex: none; width: 92px; font-size: 15px; color: var(--muted); }
+.meal .when { flex: none; width: 72px; font-size: 15px; color: var(--muted); }
 .meal strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .meal .add { color: var(--accent); font-weight: 600; }
 .faces { display: flex; flex: none; }
@@ -291,8 +291,7 @@ a { color: var(--accent); }
 .chips span, .chips button { display: grid; place-items: center; min-height: 44px; padding: 0 13px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--line); font-size: 15px; font-weight: 600; }
 .chips input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .chips input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
-.chips + .pair { margin-top: 10px; }
-.pair[hidden] { display: none; }
+.chips + .other { margin-top: 10px; }
 .dishes { margin: -4px 0 16px; }
 .dishes p { margin: 0 0 6px; }
 #tabs .home { flex-basis: 54px; }

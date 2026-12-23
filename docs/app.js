@@ -1014,11 +1014,11 @@ function swipe(card, go) {
 
 // --- Repas ---
 
-function slotName({ day, slot }) {
+function slotName({ day }) {
   const n = c.daysBetween(c.dayKey(), day);
-  if (n === 0) return slot === 'midi' ? 'Ce midi' : 'Ce soir';
+  if (n === 0) return 'Ce soir';
   const name = n === 1 ? 'Demain' : n === -1 ? 'Hier' : Math.abs(n) < 7 ? dateText(day, { weekday: 'short' }) : short(day);
-  return `${name[0].toUpperCase()}${name.slice(1)} ${slot}`;
+  return name[0].toUpperCase() + name.slice(1);
 }
 // Même ordre et mêmes couleurs que le curseur de l'accueil.
 const couple = () => [{ id: 'me', name: session?.name ?? 'Moi' }, ...state.shared.members].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -1044,13 +1044,13 @@ function mealsScreen() {
   const next = c.slots(3);
   const linked = [...c.liveHabits(state), ...c.sharedHabits(state)].some((x) => x.meals);
   return [
-    h('h1', null, 'Repas'),
+    h('h1', null, 'Repas du soir'),
     h('h2', null, 'À venir'),
     h('div', { class: 'card meals' }, ...next.map((at) => line(at, 'Prévoir un repas'))),
-    h('h2', null, 'Ces 2 derniers jours'),
-    h('div', { class: 'card meals' }, ...c.slots(4, true).map((at) => line(at, 'Noter ce repas'))),
+    h('h2', null, 'Ces 2 derniers soirs'),
+    h('div', { class: 'card meals' }, ...c.slots(2, true).map((at) => line(at, 'Noter ce repas'))),
     h('button', { class: 'btn primary', onclick: () => editMeal(next.find((at) => !c.mealAt(state, at)) ?? next[0]) }, 'Ajouter un repas'),
-    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 14 h ou à 21 h, et coche « Préparer le repas » pour qui l’a préparé.')
+    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 21 h, et coche « Préparer le repas » pour qui l’a préparé.')
       : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Pour que les repas comptent dans les points, ajoutez la tâche « Préparer le repas ». Elle se cochera toute seule.'),
         h('button', { class: 'btn', onclick: () => editHabit(null, IDEAS.find((x) => x.name === c.MEAL_HABIT)) }, 'Ajouter la tâche')),
   ];
@@ -1063,15 +1063,13 @@ function editMeal(at, meal) {
   const people = couple();
   const keyOf = (x) => `${x.day} ${x.slot}`;
   const options = [...new Map([at, ...c.slots(3)].map((x) => [keyOf(x), x])).values()].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
-  const other = h('div', { class: 'pair', hidden: true },
-    h('input', { type: 'date', name: 'day', value: at.day, 'aria-label': 'Jour' }),
-    h('select', { name: 'slot', 'aria-label': 'Repas' }, h('option', { value: 'midi' }, 'Midi'), h('option', { value: 'soir', selected: at.slot === 'soir' }, 'Soir')));
+  const other = h('div', { class: 'other', hidden: true }, h('input', { type: 'date', name: 'day', value: at.day, 'aria-label': 'Jour' }));
   const text = h('input', { name: 'text', maxlength: 120, autocomplete: 'off', value: meal?.text });
   const error = h('p', { class: 'error', role: 'alert' });
   const replaces = h('p', { class: 'muted', role: 'status' });
   const chosen = (form) => {
     const f = new FormData(form);
-    const [day, slot] = f.get('when') === 'other' ? [f.get('day'), f.get('slot')] : f.get('when').split(' ');
+    const [day, slot] = f.get('when') === 'other' ? [f.get('day'), at.slot] : f.get('when').split(' ');
     return { day, slot };
   };
   const cook = !meal ? '' : meal.out ? 'out' : meal.who.filter(Boolean).length > 1 ? 'all' : meal.who.find((id) => people.some((p) => p.id === id)) ?? '';

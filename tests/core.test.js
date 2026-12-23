@@ -185,25 +185,26 @@ test('accueil : qui a fait quoi, habitudes communes seulement', () => {
 test('repas : créneaux, modification, plats proposés', () => {
   const at = (day, hour) => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00`);
   const show = (list) => list.map((x) => `${x.day.slice(8)} ${x.slot}`);
-  assert.deepEqual(show(c.slots(3, false, at('2026-03-10', 9))), ['10 midi', '10 soir', '11 midi']);
-  assert.deepEqual(show(c.slots(3, false, at('2026-03-10', 14))), ['10 soir', '11 midi', '11 soir']);
-  assert.deepEqual(show(c.slots(4, true, at('2026-03-10', 14))), ['10 midi', '09 soir', '09 midi', '08 soir']);
-  assert.deepEqual(show(c.slots(4, true, at('2026-03-10', 23))), ['10 soir', '10 midi', '09 soir', '09 midi']);
+  assert.deepEqual(show(c.slots(3, false, at('2026-03-10', 20))), ['10 soir', '11 soir', '12 soir']);
+  assert.deepEqual(show(c.slots(3, false, at('2026-03-10', 21))), ['11 soir', '12 soir', '13 soir']);
+  assert.deepEqual(show(c.slots(2, true, at('2026-03-10', 20))), ['09 soir', '08 soir']);
+  assert.deepEqual(show(c.slots(2, true, at('2026-03-10', 21))), ['10 soir', '09 soir']);
 
   const s = c.emptyState();
-  const midi = { day: '2026-03-10', slot: 'midi' }, soir = { day: '2026-03-10', slot: 'soir' };
-  c.setMeal(s, { ...midi, text: 'Pâtes', who: ['me'], out: false });
-  c.setMeal(s, { ...soir, text: 'Soupe', who: [], out: true });
-  c.setMeal(s, { ...midi, text: 'pâtes', who: ['me'], out: false }); // même créneau : remplacé
+  const lundi = { day: '2026-03-09', slot: 'soir' }, mardi = { day: '2026-03-10', slot: 'soir' };
+  c.setMeal(s, { ...lundi, text: 'Pâtes', who: ['me'], out: false });
+  c.setMeal(s, { ...mardi, text: 'Soupe', who: [], out: true });
+  c.setMeal(s, { ...lundi, text: 'pâtes', who: ['me'], out: false }); // même soir : remplacé
   assert.equal(Object.keys(s.meals).length, 2);
-  c.setMeal(s, { ...soir, text: 'pâtes', who: ['me'], out: false }, c.mealAt(s, midi)); // déplacé sur un créneau rempli
-  assert.deepEqual([c.mealAt(s, midi), c.mealAt(s, soir).text, c.mealsBySlot(s).size], [null, 'pâtes', 1]);
-  c.setMeal(s, { ...midi, text: 'Riz', who: [], out: false });
-  c.setMeal(s, { day: '2026-03-09', slot: 'soir', text: 'Pâtes', who: [], out: false });
+  c.setMeal(s, { ...mardi, text: 'pâtes', who: ['me'], out: false }, c.mealAt(s, lundi)); // déplacé sur un soir rempli
+  assert.deepEqual([c.mealAt(s, lundi), c.mealAt(s, mardi).text, c.mealsBySlot(s).size], [null, 'pâtes', 1]);
+  c.setMeal(s, { ...lundi, text: 'Riz', who: [], out: false });
+  c.setMeal(s, { day: '2026-03-08', slot: 'soir', text: 'Pâtes', who: [], out: false });
   assert.deepEqual(c.dishes(s), ['pâtes', 'Riz']);
-  c.removeMeal(s, soir);
-  assert.equal(c.mealAt(s, soir), null);
+  c.removeMeal(s, mardi);
+  assert.equal(c.mealAt(s, mardi), null);
   assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).meals, s.meals);
+  assert.deepEqual(c.normalize({ meals: [{ id: 'm', updatedAt: 1, day: '2026-03-09', slot: 'midi', text: 'x' }] }).meals, {});
 });
 
 test('repas mangés : cochent « Préparer le repas » sans compter deux fois', () => {
@@ -213,15 +214,16 @@ test('repas mangés : cochent « Préparer le repas » sans compter deux fois', 
   const h = c.put(s, 'habits', c.normalize({ habits: [habit({ id: 'r', name: 'préparer le repas', recurring: true, shared: true, updatedAt: 1 })] }).habits.r);
   assert.equal(h.meals, true);
   const d = (n) => c.addDays(c.dayKey(), n);
-  const meal = (n, slot, who, out = false) => c.setMeal(s, { day: d(n), slot, text: 'x', who, out });
-  meal(-1, 'midi', ['me']); meal(-1, 'soir', ['me', 'elle']); meal(-2, 'soir', [], true); meal(1, 'midi', ['me']); meal(-3, 'soir', ['parti']);
+  const meal = (n, who, out = false) => c.setMeal(s, { day: d(n), slot: 'soir', text: 'x', who, out });
+  meal(-1, ['me', 'elle']); meal(-2, [], true); meal(1, ['me']); meal(-3, ['parti']);
   const mine = () => c.dayTotals(s, 'r');
-  assert.deepEqual([...mine()], [[d(-1), 2]], 'ni à venir, ni au restaurant');
+  assert.deepEqual([...mine()], [[d(-1), 1]], 'ni à venir, ni au restaurant');
   assert.deepEqual([...c.memberTotals(s, s.habits.r)[0].totals], [[d(-1), 1]]);
+  const log = () => c.habitLog(s, s.habits.r).filter((e) => e.mine).map((e) => [!!e.id, e.value]);
+  assert.deepEqual(log(), [[false, 1]]);
+  c.addEntry(s, 'r', d(-1), 1);
+  assert.deepEqual([mine().get(d(-1)), log()], [1, [[true, 1]]]);
   c.addEntry(s, 'r', d(-1), 1);
   assert.equal(mine().get(d(-1)), 2);
-  assert.deepEqual(c.habitLog(s, s.habits.r).filter((e) => e.mine).map((e) => [!!e.id, e.value]), [[true, 1], [false, 1]]);
-  c.addEntry(s, 'r', d(-1), 2);
-  assert.equal(mine().get(d(-1)), 3);
-  assert.deepEqual(c.shares(s, 'Moi', d(-6), d(0)).map((p) => [p.name, p.count]), [['Elle', 1], ['Moi', 3]]);
+  assert.deepEqual(c.shares(s, 'Moi', d(-6), d(0)).map((p) => [p.name, p.count]), [['Elle', 1], ['Moi', 2]]);
 });

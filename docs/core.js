@@ -269,7 +269,8 @@ export function visibleTodos(state) {
 // `cooks` : identifiants des comptes qui préparent ; 'local' = la personne qui l'a noté sans compte.
 // `out` : restaurant ou livraison.
 
-export const SLOTS = { midi: 14, soir: 21 }; // heure à laquelle un repas prévu devient un repas mangé
+// Seul le soir est suivi. Valeur : heure à laquelle un repas prévu devient un repas mangé.
+export const SLOTS = { soir: 21 };
 const SLOT_NAMES = Object.keys(SLOTS);
 const slotKey = ({ day, slot }) => `${day} ${SLOT_NAMES.indexOf(slot)}`;
 export const isPast = ({ day, slot }, now = new Date()) =>
