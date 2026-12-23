@@ -1,4 +1,5 @@
 import * as c from './core.js';
+import { party } from './party.js';
 import { api } from './sync.js';
 import { dictation, keyboardMic } from './speech.js';
 
@@ -324,7 +325,7 @@ function habitCard(habit, day) {
       h('button', {
         class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
         onclick: () => {
-          c.addEntry(state, habit.id, day, habit.step);
+          record(habit, day, habit.step);
           save();
         },
       }, '+')),
@@ -335,9 +336,19 @@ function habitCard(habit, day) {
 // Qui a fait quoi, moi compris.
 const contributions = (habit) => [{ name: 'Vous', totals: c.dayTotals(state, habit.id) }, ...c.memberTotals(state, habit)];
 
+// Ajoute une saisie, et fait la fête si c'est elle qui atteint l'objectif.
+function record(habit, day, value) {
+  const reached = () => habit.direction !== 'max' && c.goalMet(habit, c.periodTotal(habit, totalsOf(state, habit), day));
+  const before = reached();
+  const entry = c.addEntry(state, habit.id, day, value);
+  // Après le redessin de la feuille, qui effacerait l'animation.
+  if (!before && reached()) setTimeout(() => party(habit.emoji || habit.name[0], sheet.open ? sheet : document.body));
+  return entry;
+}
+
 // Note l'habitude en un geste, avec de quoi se reprendre.
 function note(habit, day) {
-  const { id } = c.addEntry(state, habit.id, day, habit.step);
+  const { id } = record(habit, day, habit.step);
   save();
   toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
 }
@@ -570,7 +581,7 @@ function openHabit(id, day) {
         const on = f.get('day');
         if (!value) return void (error.textContent = 'Entrez un nombre supérieur à 0.');
         if (!on || on > today) return void (error.textContent = 'Choisissez une date passée ou aujourd’hui.');
-        c.addEntry(state, id, on, value);
+        record(habit, on, value);
         day = on;
         refresh();
         toast('Saisie ajoutée');
