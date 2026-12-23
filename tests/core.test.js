@@ -163,10 +163,12 @@ test('accueil : avancement par fréquence, sur des jours glissants', () => {
 test('accueil : qui a fait quoi, habitudes communes seulement', () => {
   const s = c.emptyState();
   const add = (id, o) => c.put(s, 'habits', habit({ id, recurring: true, shared: true, step: 1, ...o }));
-  add('cuisine'); add('marche', { step: 10 }); add('perso', { shared: false }); add('lecture', { recurring: false });
+  add('cuisine', { effort: 5 }); add('marche', { step: 10, effort: 3 }); add('perso', { shared: false }); add('lecture', { recurring: false });
   for (const id of ['cuisine', 'perso', 'lecture']) c.addEntry(s, id, '2026-03-10', 1);
   c.addEntry(s, 'cuisine', '2026-03-03', 1); // hors des 7 jours
   s.shared.members = [{ id: 'u2', name: 'Anne' }];
   s.shared.totals = [['cuisine', 2], ['marche', 20], ['lecture', 5]].map(([habitId, total]) => ({ habitId, userId: 'u2', day: '2026-03-04', total }));
-  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10'), [{ name: 'Anne', count: 4 }, { name: 'Zoé', count: 1 }]);
+  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10'), [{ name: 'Anne', count: 4, points: 16 }, { name: 'Zoé', count: 1, points: 5 }]);
+  const effort = (x) => c.normalize({ habits: { h: { ...s.habits.cuisine, id: 'h', effort: x } } }).habits.h.effort;
+  assert.deepEqual([effort(8), effort(undefined), effort(4)], [8, 1, 1]);
 });

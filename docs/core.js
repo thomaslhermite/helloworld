@@ -6,7 +6,7 @@ export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 5;
+const SCHEMA = 6;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule.
@@ -275,20 +275,28 @@ export function progress(state, today, totalsOf = countedTotals) {
   });
 }
 
-// Combien de fois chacun a fait une habitude commune depuis `from`. Classé par nom, pour que
-// chacun soit du même côté sur tous les téléphones. Un « + » compte pour une fois, quelle que soit l'unité.
+// Complexité d'une habitude récurrente, en points.
+export const EFFORTS = [1, 3, 5, 8];
+
+// Ce que chacun a fait des habitudes communes depuis `from` : le nombre de fois, et les points selon la complexité.
+// Classé par nom, pour que chacun soit du même côté sur tous les téléphones.
+// Un « + » compte pour une fois, quelle que soit l'unité.
 export function shares(state, me, from, today) {
   const people = [{ id: null, name: me }, ...state.shared.members];
-  const count = new Map(people.map((p) => [p.id, 0]));
+  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0 }]));
   for (const habit of [...liveHabits(state), ...sharedHabits(state)].filter(isCommon)) {
     const all = [{ id: null, totals: dayTotals(state, habit.id) }, ...memberTotals(state, habit)];
     for (const { id, totals } of all) {
       for (const [day, v] of totals) {
-        if (v > 0 && day >= from && day <= today) count.set(id, count.get(id) + Math.max(1, Math.round(v / habit.step)));
+        if (!(v > 0 && day >= from && day <= today)) continue;
+        const times = Math.max(1, Math.round(v / habit.step));
+        const sum = sums.get(id);
+        sum.count += times;
+        sum.points += times * (habit.effort ?? 1);
       }
     }
   }
-  return people.map((p) => ({ name: p.name, count: count.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  return people.map((p) => ({ name: p.name, ...sums.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
 
 // Échange une de mes habitudes avec sa voisine de même catégorie : -1 vers le haut, 1 vers le bas.
@@ -412,6 +420,7 @@ export function normalize(raw) {
       createdDay: isDay(h.createdDay) ? h.createdDay : dayKey(),
       at: num(h.at) ? h.at : null, // heure de création, inconnue pour les plus anciennes
       recurring: !!h.recurring,
+      effort: EFFORTS.includes(h.effort) ? h.effort : 1,
       archived: !!h.archived,
       shared: !!h.shared,
       deleted: !!h.deleted,

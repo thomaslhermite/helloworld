@@ -34,8 +34,9 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 - **Urgent** : les tâches marquées **Urgente**, jusqu'à leur suppression.
 - **Avancement** : trois anneaux, un par fréquence. « 7 jours (Hebdo) 2/3 » = 2 habitudes hebdomadaires sur 3 ont atteint
   leur objectif ces 7 derniers jours. Les objectifs « au plus » n'y sont pas.
-- **Qui a fait quoi** : le nombre de fois où chacun a noté une habitude récurrente partagée en 7 jours. Le curseur
-  penche vers la personne qui en a fait le plus.
+- **Qui a fait quoi** : les points de chacun en 7 jours sur les habitudes récurrentes partagées. Chaque fois rapporte la
+  complexité de l'habitude : Facile 1, Moyen 3, Difficile 5, Très difficile 8. Le curseur penche vers la personne qui a
+  le plus de points. Changer la complexité recalcule aussi les jours passés.
 
 ## Habitudes
 

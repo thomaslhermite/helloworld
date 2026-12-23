@@ -212,15 +212,15 @@ function gauge({ period, done, total }) {
 // À deux, un curseur qui penche vers la personne qui en a fait le plus ; à plus, une ligne par personne.
 function sharesCard(people) {
   if (people.length !== 2) {
-    return h('div', { class: 'card' }, ...people.map((p) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.name), h('strong', null, fmt(p.count)))));
+    return h('div', { class: 'card' }, ...people.map((p) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.name, h('span', { class: 'sub' }, `${fmt(p.count)} fois`)), h('strong', null, fmt(p.points)))));
   }
   const [a, b] = people;
-  const sum = a.count + b.count;
+  const sum = a.points + b.points;
   return h('div', { class: 'card' },
     h('div', { class: 'duo' },
-      h('span', null, h('b', null, fmt(a.count)), ` ${a.name}`),
-      h('span', null, `${b.name} `, h('b', null, fmt(b.count)))),
-    h('div', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.count / sum) * 100 : 50}%` } })));
+      h('span', null, h('b', null, fmt(a.points)), ` ${a.name}`, h('span', { class: 'sub' }, `${fmt(a.count)} fois`)),
+      h('span', null, `${b.name} `, h('b', null, fmt(b.points)), h('span', { class: 'sub' }, `${fmt(b.count)} fois`))),
+    h('div', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.points / sum) * 100 : 50}%` } })));
 }
 
 function homeScreen() {
@@ -238,7 +238,7 @@ function homeScreen() {
     h('h2', null, 'Avancement'),
     h('div', { class: 'card gauges' }, ...c.progress(state, today, totalsOf).map(gauge)),
     ...(session && state.shared.members.length
-      ? [h('h2', null, 'Qui a fait quoi · 7 jours'), sharesCard(c.shares(state, session.name, c.addDays(today, -6), today))] : []),
+      ? [h('h2', null, 'Qui a fait quoi · 7 jours ', h('span', { class: 'light' }, '(points)')), sharesCard(c.shares(state, session.name, c.addDays(today, -6), today))] : []),
   ];
 }
 
@@ -353,6 +353,10 @@ function note(habit, day) {
   toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
 }
 
+// Complexité : quatre niveaux, montrés par des barres qui montent.
+const EFFORT_NAMES = { 1: 'Facile', 3: 'Moyen', 5: 'Difficile', 8: 'Très difficile' };
+const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true' }, ...c.EFFORTS.map((x) => h('i', { class: x <= effort && 'on' })));
+
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel' };
 // Récurrentes : une tuile chacune. Toucher note l'habitude ; un appui long, ou toucher une tuile déjà faite, ouvre le détail.
 function habitTile(habit, day) {
@@ -370,7 +374,7 @@ function habitTile(habit, day) {
   return h('div', { class: `tile-box col${habit.color}` },
     h('button', {
       class: `tile ${habit.period}${done ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
-      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${done ? 'Ouvrir le détail' : `Ajouter ${amount(habit, habit.step)}`}`,
+      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${done ? 'Ouvrir le détail' : `Ajouter ${amount(habit, habit.step)}`}`,
       onpointerdown: (e) => {
         if (e.button) return;
         held = false;
@@ -390,7 +394,7 @@ function habitTile(habit, day) {
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
         status ? h('span', { class: `dot ${status.color}` }) : null),
       h('span', { class: 'name' }, habit.name),
-      h('span', { class: 'sub' }, sub)),
+      h('span', { class: 'foot' }, h('span', { class: 'sub' }, sub), effortBars(habit.effort))),
     // L'appui long n'existe ni au clavier ni avec VoiceOver.
     h('button', { class: 'details', 'data-key': `details-${habit.id}`, onclick: open }, `Détail : ${habit.name}`));
 }
@@ -472,7 +476,7 @@ const field = (label, input) => h('label', { class: 'field' }, h('span', null, l
 const decimal = (n) => n == null ? '' : String(n).replace('.', ',');
 
 function editHabit(habit, preset) {
-  const v = habit ?? { name: '', emoji: '', color: c.liveHabits(state).length % c.COLOR_COUNT, unit: '', step: 1, goal: 1, direction: 'min', period: 'day', ...preset };
+  const v = habit ?? { name: '', emoji: '', color: c.liveHabits(state).length % c.COLOR_COUNT, unit: '', step: 1, goal: 1, direction: 'min', period: 'day', effort: 1, ...preset };
   const select = (name, options, value) => h('select', { name },
     ...Object.entries(options).map(([k, label]) => h('option', { value: k, selected: k === value }, label)));
   const error = h('p', { class: 'error', role: 'alert' });
@@ -493,20 +497,28 @@ function editHabit(habit, preset) {
         order: Math.max(-1, ...c.liveHabits(state).map((x) => x.order)) + 1,
       }),
       name, emoji: f.emoji.trim(), color: Number(f.color), unit: f.unit.trim(), step, goal, direction: f.direction, period: f.period,
-      recurring: f.category === 'recurring',
+      recurring: f.category === 'recurring', effort: Number(f.effort),
       shared: session ? f.shared === 'on' : !!habit?.shared,
     });
     save();
     sheet.close();
   };
+  // La complexité ne sert qu'aux récurrentes.
+  const effort = h('fieldset', { hidden: !v.recurring }, h('legend', null, 'Complexité'),
+    h('div', { class: 'levels' }, ...c.EFFORTS.map((x) => h('label', null,
+      h('input', { type: 'radio', name: 'effort', value: x, checked: v.effort === x }),
+      h('span', null, effortBars(x), h('strong', null, EFFORT_NAMES[x]), h('small', null, `${x} pt${x > 1 ? 's' : ''}`))))));
+  const category = select('category', { recurring: 'Récurrent', other: 'Autre' }, v.recurring ? 'recurring' : 'other');
+  category.addEventListener('change', () => { effort.hidden = category.value !== 'recurring'; });
   openSheet(habit ? 'Modifier l’habitude' : 'Nouvelle habitude',
     h('form', { onsubmit: submit, novalidate: true },
       h('div', { class: 'pair icon-name' },
         field('Emoji', h('input', { name: 'emoji', value: v.emoji, maxlength: 16, autocomplete: 'off', placeholder: '💧' })),
         field('Nom', h('input', { name: 'name', value: v.name, maxlength: 60, autocomplete: 'off', placeholder: 'Boire de l’eau' }))),
       h('div', { class: 'pair' },
-        field('Catégorie', select('category', { recurring: 'Récurrent', other: 'Autre' }, v.recurring ? 'recurring' : 'other')),
+        field('Catégorie', category),
         field('Fréquence', select('period', { day: 'Quotidien', week: 'Hebdomadaire', month: 'Mensuel' }, v.period))),
+      effort,
       h('div', { class: 'pair' },
         field('Unité', h('input', { name: 'unit', value: v.unit, maxlength: 20, autocomplete: 'off', autocapitalize: 'none', placeholder: 'fois' })),
         field('Ajouté par « + »', h('input', { name: 'step', value: decimal(v.step), inputmode: 'decimal', autocomplete: 'off' }))),
