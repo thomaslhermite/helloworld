@@ -51,7 +51,8 @@ Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en c
 « Réduire les animations »).
 Deux catégories : **Récurrent** (tâches de la maison…) et **Autres habitudes**, au choix dans le réglage de l'habitude,
 tout comme la fréquence : quotidienne, hebdomadaire ou mensuelle.
-Toucher une habitude ouvre son historique et ses réglages (modifier, archiver, déplacer).
+Toucher une habitude ouvre son historique et ses réglages (modifier, déplacer, supprimer ; archiver se trouve dans « Modifier »).
+Seule la personne qui a créé une habitude peut la modifier ou la supprimer.
 Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et la quantité.
 
 ## Partager des habitudes

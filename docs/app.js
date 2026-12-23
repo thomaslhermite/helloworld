@@ -530,6 +530,15 @@ sheet.addEventListener('close', () => {
 const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
 const decimal = (n) => n == null ? '' : String(n).replace('.', ',');
 
+function deleteHabit(habit) {
+  const everyone = session && habit.shared ? ' Elle disparaîtra pour tout le foyer.' : '';
+  if (!confirm(`Supprimer « ${habit.name} » et tout son historique ?${everyone}`)) return;
+  c.removeHabit(state, habit.id);
+  save();
+  sheet.close();
+  toast('Habitude supprimée');
+}
+
 function editHabit(habit, preset) {
   const v = habit ?? { name: '', emoji: '', color: c.liveHabits(state).length % c.COLOR_COUNT, unit: '', step: 1, goal: 1, direction: 'min', period: 'day', effort: 1, ...preset };
   const select = (name, options, value) => h('select', { name },
@@ -603,10 +612,7 @@ function editHabit(habit, preset) {
       }, habit.archived ? 'Réactiver' : 'Archiver (garde l’historique)'),
       h('button', {
         class: 'btn danger',
-        onclick: () => {
-          if (!confirm(`Supprimer « ${habit.name} » et tout son historique ?`)) return;
-          c.removeHabit(state, habit.id); save(); sheet.close();
-        },
+        onclick: () => deleteHabit(habit),
       }, 'Supprimer')) || '');
 }
 
@@ -634,7 +640,8 @@ function openHabit(id, day) {
       h('button', { class: 'btn', onclick: () => editHabit(state.habits[id]) }, 'Modifier l’habitude'),
       list.length > 1 && h('div', { class: 'pair', style: { marginTop: '10px' } },
         h('button', { class: 'btn', disabled: place === 0, onclick: () => move(-1) }, '↑ Monter'),
-        h('button', { class: 'btn', style: { marginTop: '0' }, disabled: place === list.length - 1, onclick: () => move(1) }, '↓ Descendre')));
+        h('button', { class: 'btn', style: { marginTop: '0' }, disabled: place === list.length - 1, onclick: () => move(1) }, '↓ Descendre')),
+      h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => deleteHabit(state.habits[id]) }, '🗑️ Supprimer l’habitude'));
   };
 
   openSheet(`${habit.emoji} ${habit.name}`.trim(),
