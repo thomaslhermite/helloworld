@@ -13,3 +13,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 5 | 23/12 | 💡 | Paramètres | Gérer les catégories d'habitudes dans les paramètres (la roue). Complète le n° 1. | En ligne |
 | 6 | 23/12 | 🎨 | Habitudes | Enlever le choix de couleur d'une habitude : il ne sert à rien. Garder les points vert, orange et rouge (fait, à faire, en retard). | En ligne |
 | 7 | 23/12 | 💡 | Nouveau : Défis | Lancer un défi à l'autre, avec une durée. Exemple : « cette semaine, ramasser tout le linge qui traîne ». Au lancement, on annonce un maximum de 1 à 8 points ; à la fin, la personne qui a lancé le défi donne la note, dans cette limite. Les points comptent dans le curseur de la semaine. L'autre répond « Je relève » ou « Je relève pas ». | En ligne |
+| 8 | 23/12 | 💡 | Accueil | En complément du curseur : une courbe de son évolution sur 2 mois glissants. L'état du curseur est enregistré chaque soir à 23 h. | Visuels proposés |
