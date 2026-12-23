@@ -15,3 +15,5 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 7 | 23/12 | 💡 | Nouveau : Défis | Lancer un défi à l'autre, avec une durée. Exemple : « cette semaine, ramasser tout le linge qui traîne ». Au lancement, on annonce un maximum de 1 à 8 points ; à la fin, la personne qui a lancé le défi donne la note, dans cette limite. Les points comptent dans le curseur de la semaine. L'autre répond « Je relève » ou « Je relève pas ». | En ligne |
 | 8 | 23/12 | 💡 | Accueil | En complément du curseur : une courbe de son évolution sur 2 mois glissants. L'état du curseur est enregistré chaque soir à 23 h. | Développé, à publier |
 | 9 | 23/12 | 💡 | Habitudes | Une tâche faite par l'un reste faisable par l'autre : une action quotidienne peut être faite une fois chacun, au maximum. | Développé, à publier |
+| 10 | 23/12 | 💡 | Habitudes | Une catégorie « Tous », affichée par défaut. | Visuels proposés |
+| 11 | 23/12 | 💡 | Habitudes | Un champ de filtre pour retrouver une habitude facilement. | Visuels proposés |
