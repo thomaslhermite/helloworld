@@ -30,6 +30,12 @@ export function addDays(key, n) {
   d.setDate(d.getDate() + n);
   return dayKey(d);
 }
+// Même jour, `n` mois plus tard ; le dernier du mois s'il n'existe pas (31 janvier -> 28 février).
+export function addMonths(key, n) {
+  const d = parseDay(key);
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0);
+  return dayKey(new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())));
+}
 export const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 86400000);
 
 export function periodStart(key, period) {
@@ -271,12 +277,20 @@ export function visibleTodos(state) {
     .sort((a, b) => b.urgent - a.urgent || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 
+// Filtre : tous les mots tapés doivent être dans le nom, sans tenir compte des accents ni des majuscules.
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/œ/g, 'oe').replace(/’/g, "'");
+export function matches(name, query) {
+  const text = plain(name);
+  return plain(query).split(/\s+/).every((word) => text.includes(word));
+}
+
 // --- Catégories d'habitudes : communes au couple ---
 // Celles de départ ne sont pas enregistrées ; ce qu'on en change l'est, avec la même `key`.
 // Ainsi, deux téléphones partent de la même liste sans créer de doublons.
 
 export const OTHER = 'autres'; // reçoit les habitudes sans catégorie : toujours là, toujours la dernière
 export const PERSONAL = 'perso';
+export const ALL = 'tous'; // pas une vraie catégorie : toutes les habitudes
 const FIRST_CATEGORIES = [
   ['cuisine', '🍳', 'Cuisine'], ['lessive', '🧺', 'Lessive'], ['sols', '🧹', 'Sols'], ['sanitaires', '🚿', 'Sanitaires'],
   [PERSONAL, '🌱', 'Perso'], [OTHER, '🏡', 'Autres'],

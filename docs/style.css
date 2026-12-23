@@ -331,3 +331,11 @@ a { color: var(--accent); }
 .curve .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
 .curve circle { fill: var(--card); stroke: var(--ink); stroke-width: 2.5; }
 .curve text { font-size: 12.5px; fill: var(--muted); }
+.filter-box { position: relative; display: flex; align-items: center; margin-bottom: 12px; }
+.filter-box svg { position: absolute; left: 13px; width: 21px; height: 21px; color: var(--muted); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.filter-box input { flex: 1; min-width: 0; padding-left: 42px; padding-right: 46px; }
+.filter-box .icon { position: absolute; right: 2px; }
+.group { margin: 18px 0 9px; font-size: 18px; }
+.group:first-child { margin-top: 4px; }
+.group small { font-size: 14px; font-weight: 500; color: var(--muted); }
+.ends { margin: 8px 0 0; }

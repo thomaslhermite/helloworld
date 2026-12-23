@@ -337,3 +337,13 @@ test('tâche commune quotidienne : une fois chacun', () => {
   const may = (o) => c.mayNote(s, { ...h, ...o }, day, 1);
   assert.deepEqual([may({ goal: 2 }), may({ period: 'week' }), may({ shared: false }), may({ goal: null })], [true, true, true, true]);
 });
+
+test('filtre : accents, majuscules, plusieurs mots', () => {
+  const found = (q) => ['Étendre une lessive', 'Faire une lessive', 'Laver les toilettes du haut', 'Sœur'].filter((n) => c.matches(n, q)).length;
+  assert.deepEqual(['etendre', 'LESSIVE', 'lessive faire', 'haut  toil ', 'soeur', 'rien', ''].map(found), [1, 2, 1, 1, 1, 0, 4]);
+});
+
+test('mois suivants : fin de mois et changement d’année', () => {
+  assert.deepEqual([['2026-12-23', 1], ['2026-12-23', 3], ['2027-01-31', 1], ['2027-11-30', 3]].map(([d, n]) => c.addMonths(d, n)),
+    ['2027-01-23', '2027-03-23', '2027-02-28', '2028-02-29']);
+});

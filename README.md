@@ -46,7 +46,7 @@ Toucher un anneau montre ce qui est fait et ce qui reste à faire ; toucher le c
 
 ## Défis
 
-Sur l'accueil, une fois les deux comptes reliés. On lance un défi avec une échéance et un maximum de 1 à 8 points ; l'autre répond
+Sur l'accueil, une fois les deux comptes reliés. On lance un défi pour une semaine, un mois, un trimestre ou jusqu'à une autre date, avec un maximum de 1 à 8 points ; l'autre répond
 « Je relève » ou « Je relève pas », puis « C'est fait ». La personne qui l'a lancé donne la note, de 0 au maximum : les points comptent
 dans le curseur à partir de ce jour-là. Passé l'échéance, elle peut noter sans attendre. L'application n'envoie pas de notification.
 
@@ -59,7 +59,8 @@ Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **a
 (toucher une tuile déjà faite aussi, pour ne pas la compter deux fois).
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur
 « Réduire les animations »).
-Les habitudes sont rangées par **catégorie** : balayer sur les côtés ou toucher un nom pour en changer. Au départ, chacune est rangée
+« Tous », affiché à l'ouverture, montre ce qui reste à faire (les retards d'abord), puis ce qui est fait. Le champ de filtre cherche dans
+toutes les catégories et parmi les raccourcis, sans tenir compte des accents. Les habitudes sont rangées par **catégorie** : balayer sur les côtés ou toucher un nom pour en changer. Au départ, chacune est rangée
 d'après son nom ; la catégorie se change dans le réglage de l'habitude. **Roue > Gérer les catégories** permet d'en ajouter, renommer,
 déplacer ou supprimer, pour le couple. Deux types : tâche **récurrente** (tuile, points, compteur commun) ou **suivi personnel**.
 Quatre fréquences : quotidienne, hebdomadaire, mensuelle ou trimestrielle (comptée dans l'anneau « 30 jours », mais sur 90 jours).

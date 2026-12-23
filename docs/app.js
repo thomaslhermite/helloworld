@@ -160,6 +160,7 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) {
 function render() {
   renderLater = pressing;
   if (pressing) return;
+  if (tab === 'habits' && document.activeElement?.classList.contains('filter')) return refreshHabits();
   const focused = document.activeElement?.dataset?.key;
   tabs.replaceChildren(...Object.entries(TABS).map(([id, label]) => h('button', {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
@@ -178,6 +179,7 @@ const DRAWINGS = {
   habits: ['M4.500 10.500A7.800 7.800 0 0 1 18.600 7.500', 'M19 3.800v4h-4', 'M19.500 13.500A7.800 7.800 0 0 1 5.400 16.500', 'M5 20.200v-4h4', 'm9.300 12.200 2 2 3.600-4'],
   meals: ['M7 3.500v17M4 3.500v4.500a3 3 0 0 0 6 0V3.500', 'M17 20.500v-17c-2.300 1-3.500 3.700-3.500 7.500v2H17'],
   anecdotes: ['M12 4c5 0 8.500 2.800 8.500 6.600S17 17.200 12 17.200c-.8 0-1.600-.1-2.300-.2L5 20.500l1.200-5C4.500 14.300 3.500 12.600 3.500 10.600 3.500 6.800 7 4 12 4Z', 'M8.300 10.700h.01M12 10.700h.01M15.700 10.700h.01'],
+  search: ['M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13Z', 'M15.300 15.300 20.500 20.500'],
   todos: ['m4 6.500 1.500 1.500L8 5.200M4 12.500 5.500 14 8 11.200M4 18.500 5.500 20 8 17.200', 'M11.500 7H20M11.500 13H20M11.500 19H20'],
 };
 const svg = (tag, attrs, ...children) => {
@@ -199,6 +201,7 @@ function settingsButton() {
 
 function goTo(id) {
   tab = id;
+  query = '';
   viewedDay = null;
   render();
   scrollTo(0, 0);
@@ -365,15 +368,19 @@ function challengeCards(today) {
 
 function launchChallenge(other) {
   const today = c.dayKey();
-  const tomorrow = c.addDays(today, 1);
-  const sunday = c.addDays(today, (7 - new Date(`${today}T12:00:00`).getDay()) % 7);
-  const week = sunday > tomorrow ? sunday : c.addDays(today, 7);
+  const week = c.addDays(today, 7);
   const day = h('input', { type: 'date', name: 'day', min: today, value: week, 'aria-label': 'Jour' });
   const free = h('div', { class: 'other', hidden: true }, day);
+  const endText = (on) => (on ? `Fin : ${dateText(on, { weekday: 'long', day: 'numeric', month: 'long' })}` : '');
+  const ends = h('p', { class: 'muted ends', role: 'status' }, endText(week));
   const error = h('p', { class: 'error', role: 'alert' });
   openSheet('Lancer un défi', h('form', {
     novalidate: true,
-    onchange: (e) => { free.hidden = new FormData(e.currentTarget).get('until') !== 'other'; },
+    onchange: (e) => {
+      const f = new FormData(e.currentTarget);
+      free.hidden = f.get('until') !== 'other';
+      ends.textContent = endText(free.hidden ? f.get('until') : f.get('day'));
+    },
     onsubmit: (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
@@ -388,8 +395,8 @@ function launchChallenge(other) {
     },
   },
     field('Le défi', h('input', { name: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Ramasser tout le linge qui traîne' })),
-    h('fieldset', null, h('legend', null, 'Jusqu’à quand'),
-      chips('until', [[tomorrow, 'Demain'], [week, week === sunday ? 'Cette semaine' : 'Dans 7 jours'], ['other', 'Autre…']], week), free),
+    h('fieldset', null, h('legend', null, 'Durée'),
+      chips('until', [[week, '1 semaine'], [c.addMonths(today, 1), '1 mois'], [c.addMonths(today, 3), '1 trimestre'], ['other', 'Autre date…']], week), free, ends),
     h('fieldset', { class: 'marks' }, h('legend', null, 'Points au maximum'),
       chips('max', Array.from({ length: c.MAX_POINTS }, (_, i) => [String(i + 1), String(i + 1)]), '3')),
     h('p', { class: 'muted' }, `${other.name} peut refuser. À la fin, vous donnez la note, de 0 à ce maximum.`),
@@ -460,18 +467,81 @@ const IDEAS = [
   { name: 'Faire les vitres', emoji: '🪟', recurring: true, shared: true, period: 'quarter', effort: 8 },
 ];
 
-let category = null; // affichée dans l'onglet Habitudes ; null = la première qui contient quelque chose
+let category = c.ALL; // affichée dans l'onglet Habitudes
+let query = '';
 let slide = '';
+let shifted = 0; // dans « Tous », une tuile notée change de place : ne pas toucher sa remplaçante par erreur
 
 function habitsScreen() {
+  const clear = h('button', { class: 'icon', 'aria-label': 'Effacer le filtre', hidden: !query, onclick: () => { query = input.value = ''; clear.hidden = true; refreshHabits(); } }, '×');
+  const input = h('input', {
+    class: 'filter', 'data-key': 'filter', type: 'text', enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'none', maxlength: 60, value: query,
+    placeholder: 'Filtrer les habitudes', 'aria-label': 'Filtrer les habitudes',
+    oninput: () => { query = input.value; clear.hidden = !query; refreshHabits(); },
+    onkeydown: (e) => { if (e.key === 'Enter') input.blur(); },
+  });
+  return [h('h1', null, 'Habitudes'), dayPicker(), h('div', { class: 'filter-box' }, drawing('search'), input, clear), habitResults()];
+}
+
+// Redessine autour du champ sans le remplacer, sinon le clavier de l'iPhone se ferme.
+function refreshHabits() {
+  main.querySelector('.days').replaceWith(dayPicker());
+  main.querySelector('.results').replaceWith(habitResults());
+}
+
+function dayPicker() {
   const today = c.dayKey();
   const day = viewedDay ?? today;
   const move = (n) => { const d = c.addDays(day, n); viewedDay = d >= today ? null : d; render(); };
-  const list = c.categories(state);
-  const inside = (key) => (x) => c.categoryOf(x, list) === key;
+  return h('div', { class: 'days' },
+    h('button', { class: 'icon', 'aria-label': 'Jour précédent', 'data-key': 'prev', onclick: () => move(-1) }, '‹'),
+    h('strong', null, relativeDay(day)),
+    h('button', { class: 'icon', 'aria-label': 'Jour suivant', 'data-key': 'next', disabled: day === today, onclick: () => move(1) }, '›'));
+}
+
+// Des tuiles pour les tâches récurrentes, puis des cartes pour le suivi personnel.
+const habitList = (habits, day) => {
+  const tiles = habits.filter((x) => x.recurring);
+  return [tiles.length ? h('div', { class: 'tiles' }, ...tiles.map((x) => habitTile(x, day))) : null,
+    ...habits.filter((x) => !x.recurring).map((x) => habitCard(x, day))];
+};
+const ideaList = (ideas) => (ideas.length ? h('div', { class: 'ideas' }, ...ideas.map((x) =>
+  h('button', { class: 'idea', 'aria-label': `Créer l’habitude ${x.name}`, onclick: () => editHabit(null, x) }, `+ ${x.emoji} ${x.name}`))) : null);
+const archivedList = (habits) => (habits.length ? [h('h2', null, 'Archivées'), ...habits.map((x) => h('div', { class: 'card habit' },
+  h('button', { class: 'open', 'aria-label': `Modifier ${x.name}`, 'data-key': `edit-${x.id}`, onclick: () => editHabit(x) },
+    icon(x), h('span', { class: 'grow' }, h('span', { class: 'name' }, x.name), h('span', { class: 'sub' }, goalText(x))))))] : []);
+
+// « Tous » : ce qui reste à faire (les retards d'abord), ce qui est fait, puis ce qui n'a rien à atteindre.
+function allHabits(habits, day, list) {
+  const place = (x) => list.findIndex((y) => y.key === c.categoryOf(x, list));
+  const color = new Map(habits.map((x) => [x.id, x.direction === 'max' ? null : statusOf(x, totalsOf(state, x), day)?.color]));
+  const sorted = [...habits].sort((a, b) => (color.get(b.id) === 'late') - (color.get(a.id) === 'late') || place(a) - place(b));
+  const group = (title, wanted) => {
+    const some = sorted.filter((x) => wanted(color.get(x.id)));
+    return some.length ? [h('h2', { class: 'group' }, `${title} `, h('small', null, some.length)), ...habitList(some, day)] : [];
+  };
+  return [...group('À faire', (x) => x === 'todo' || x === 'late'), ...group('Fait', (x) => x === 'ok'), ...group('Suivi', (x) => !x)];
+}
+
+function habitResults() {
+  const day = viewedDay ?? c.dayKey();
+  const real = c.categories(state);
+  const list = [{ key: c.ALL, emoji: '', name: 'Tous' }, ...real];
+  const inside = (key) => (x) => key === c.ALL || c.categoryOf(x, real) === key;
   const habits = [...c.liveHabits(state), ...c.sharedHabits(state)];
   const archived = c.liveHabits(state, { archived: true });
-  if (!list.some((x) => x.key === category)) category = (list.find((x) => habits.some(inside(x.key))) ?? list[0]).key;
+  const known = [...habits, ...archived].map((x) => x.name.trim().toLowerCase());
+  const ideas = IDEAS.filter((x) => !known.includes(x.name.toLowerCase()));
+  if (!list.some((x) => x.key === category)) category = c.ALL;
+
+  if (query.trim()) {
+    const found = (x) => c.matches(x.name, query);
+    const n = habits.filter(found).length;
+    return h('div', { class: 'results' },
+      h('p', { class: 'muted', role: 'status' }, n ? `${n} habitude${n > 1 ? 's trouvées' : ' trouvée'}, dans toutes les catégories` : 'Aucune habitude trouvée'),
+      ...habitList(habits.filter(found), day), ideaList(ideas.filter(found)), ...archivedList(archived.filter(found)));
+  }
+
   const at = list.findIndex((x) => x.key === category);
   const show = (i) => {
     if (!list[i] || i === at) return;
@@ -483,42 +553,27 @@ function habitsScreen() {
     const goals = habits.filter(inside(key)).filter((x) => x.goal != null && x.direction !== 'max');
     return goals.length ? `${goals.filter((x) => c.goalMet(x, c.periodTotal(x, totalsOf(state, x), day))).length}/${goals.length}` : '';
   };
-  const known = [...habits, ...archived].map((x) => x.name.trim().toLowerCase());
-  const ideas = IDEAS.filter((x) => !known.includes(x.name.toLowerCase())).filter(inside(category));
+  const all = category === c.ALL;
   const here = habits.filter(inside(category));
-  const tiles = here.filter((x) => x.recurring);
-  const old = archived.filter(inside(category));
-
   const chips = h('nav', { class: 'cats', 'aria-label': 'Catégories' }, ...list.map((x, i) => h('button', {
     'aria-current': i === at && 'true', 'data-key': `cat-${x.key}`, onclick: () => show(i),
   }, `${x.emoji} ${x.name} `.trimStart(), h('small', null, count(x.key)))));
   const page = h('div', { class: `cat-page ${slide}` },
-    ...(tiles.length ? [h('div', { class: 'tiles' }, ...tiles.map((x) => habitTile(x, day)))] : []),
-    ...here.filter((x) => !x.recurring).map((x) => habitCard(x, day)),
-    here.length ? null : h('div', { class: 'card empty' }, h('p', { class: 'muted' }, category === c.PERSONAL
-      ? 'Vos habitudes à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).' : 'Rien dans cette catégorie pour le moment.')),
-    tiles.length ? h('p', { class: 'muted hint' }, 'Toucher : c’est fait. Appui long : historique et réglages.') : null,
-    ideas.length ? h('div', { class: 'ideas' }, ...ideas.map((x) =>
-      h('button', { class: 'idea', 'aria-label': `Créer l’habitude ${x.name}`, onclick: () => editHabit(null, x) }, `+ ${x.emoji} ${x.name}`))) : null,
+    ...(all ? allHabits(here, day, real) : habitList(here, day)),
+    here.length ? null : h('div', { class: 'card empty' }, h('p', { class: 'muted' }, all ? 'Choisissez une tâche ci-dessous, ou créez la vôtre.'
+      : category === c.PERSONAL ? 'Vos habitudes à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).' : 'Rien dans cette catégorie pour le moment.')),
+    here.some((x) => x.recurring) ? h('p', { class: 'muted hint' }, 'Toucher : c’est fait. Appui long : historique et réglages.') : null,
+    all && here.length ? null : ideaList(ideas.filter(inside(category))),
     h('div', { class: 'pager', 'aria-hidden': 'true' }, ...list.map((x, i) => h('i', { class: i === at && 'on' }))),
-    h('button', { class: 'btn primary new-habit', 'data-key': 'new', onclick: () => editHabit(null, { category, recurring: category !== c.PERSONAL }) }, 'Nouvelle habitude'),
-    ...(old.length ? [h('h2', null, 'Archivées'), ...old.map((x) => h('div', { class: 'card habit' },
-      h('button', { class: 'open', 'aria-label': `Modifier ${x.name}`, 'data-key': `edit-${x.id}`, onclick: () => editHabit(x) },
-        icon(x), h('span', { class: 'grow' }, h('span', { class: 'name' }, x.name), h('span', { class: 'sub' }, goalText(x))))))] : []));
+    h('button', { class: 'btn primary new-habit', 'data-key': 'new', onclick: () => editHabit(null, { category: all ? c.OTHER : category, recurring: category !== c.PERSONAL }) }, 'Nouvelle habitude'),
+    ...(all ? [] : archivedList(archived.filter(inside(category)))));
   slide = '';
   swipePages(page, (step) => show(at + step));
   requestAnimationFrame(() => { // la catégorie affichée reste visible dans la barre
     const on = chips.querySelector('[aria-current]');
     if (on) chips.scrollLeft = on.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
   });
-  return [
-    h('h1', null, 'Habitudes'),
-    h('div', { class: 'days' },
-      h('button', { class: 'icon', 'aria-label': 'Jour précédent', 'data-key': 'prev', onclick: () => move(-1) }, '‹'),
-      h('strong', null, relativeDay(day)),
-      h('button', { class: 'icon', 'aria-label': 'Jour suivant', 'data-key': 'next', disabled: day === today, onclick: () => move(1) }, '›')),
-    chips, page,
-  ];
+  return h('div', { class: 'results' }, chips, page);
 }
 
 // Balayer d'un geste franc et horizontal : 1 vers la suite, -1 vers le début.
@@ -638,7 +693,10 @@ function habitTile(habit, day) {
       onclick: (e) => {
         release();
         if (held && e.detail) return; // fin d'un appui long
-        if (finished) open(); else note(habit, day);
+        if (Date.now() - shifted < 350) return;
+        if (finished) return open();
+        if (category === c.ALL && !query.trim()) shifted = Date.now();
+        note(habit, day);
       },
     },
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
@@ -845,7 +903,7 @@ function editHabit(habit, preset) {
       ...(!habit && { meals: c.normalize({ habits: [{ id: 'x', updatedAt: 0, name }] }).habits.x.meals }),
       shared: session ? f.shared === 'on' : !!habit?.shared,
     });
-    category = f.category;
+    if (category !== c.ALL) category = f.category;
     save();
     sheet.close();
   };
