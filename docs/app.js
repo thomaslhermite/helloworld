@@ -726,8 +726,9 @@ function habitTile(habit, day) {
   const finished = done && c.myPartDone(state, habit, day); // l'autre l'a faite : je peux la faire aussi
   const who = session && c.isCommon(habit)
     ? contributions(habit).filter((m) => c.periodTotal(habit, m.totals, day) > 0).map((m) => m.name) : [];
+  const points = c.isCommon(habit) ? habit.effort : 0; // une habitude perso ne compte pas dans le curseur
   const since = c.daysSince(totals, day);
-  const ago = since === null ? 'Jamais' : since ? `Il y a ${since} j` : '';
+  const ago = since === null ? 'Jamais' : since ? `Il y a ${since}\u00a0j` : '';
   const progress = total > 0 ? `${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '';
   const sub = (done ? [ago || 'Fait', who.join(', ')] : [progress, ago]).filter(Boolean).join(' · ');
   const said = since === null ? 'jamais faite' : since ? `dernière fois il y a ${since} jour${since > 1 ? 's' : ''}` : 'faite ce jour';
@@ -737,7 +738,7 @@ function habitTile(habit, day) {
   return h('div', { class: 'tile-box' },
     h('button', {
       class: `tile${done ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
-      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}, ${said}. ${finished ? 'Déjà fait' : `Ajouter ${amount(habit, habit.step)}`}`,
+      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}${points ? `, ${plural(points, 'point')}` : ''}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}, ${said}. ${finished ? 'Déjà fait' : `Ajouter ${amount(habit, habit.step)}`}`,
       'aria-disabled': finished ? 'true' : null,
       onpointerdown: (e) => {
         if (e.button) return;
@@ -759,6 +760,7 @@ function habitTile(habit, day) {
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
         h('span', { class: 'every' }, EVERY_DAYS[habit.period])),
       h('span', { class: `name${habit.name.includes('-') ? ' as-is' : ''}` }, habit.name),
+      points ? h('span', { class: 'points' }, `${points} pt${points > 1 ? 's' : ''}`) : null,
       h('span', { class: 'foot' }, h('span', { class: 'sub' }, sub), effortBars(habit.effort))),
     status ? h('span', { class: `dot ${status.color}` }) : null,
     // L'appui long n'existe ni au clavier ni avec VoiceOver.

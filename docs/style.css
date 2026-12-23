@@ -227,7 +227,9 @@ h1 { padding-right: 44px; }
 .effort i.on { opacity: 1; }
 .levels .effort { height: 22px; gap: 3px; }
 .levels .effort i { width: 6px; }
+.tile .points { align-self: flex-end; margin-top: auto; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .tile .foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 4px; margin-top: auto; }
+.tile .points + .foot { margin-top: -2px; }
 .tile .foot .sub { min-width: 0; margin: 0; }
 .gauge { padding: 0; text-align: center; }
 .shares-card { display: block; width: 100%; text-align: left; }
