@@ -366,3 +366,4 @@ a { color: var(--accent); }
 .joker-row { padding-top: 12px; border-top: 1px solid var(--line); }
 @media (max-width: 350px) { .streaks { gap: 9px; padding: 10px; font-size: 13px; } }
 @media (max-width: 350px) { .tile .every { margin-right: -4px; padding: 3px 5px; } }
+@media (max-width: 350px) { .tile .foot { gap: 1px; margin-right: -4px; } .tile .foot .sub { font-size: 11.5px; } }
