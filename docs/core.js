@@ -320,6 +320,14 @@ export function memberTotals(state, habit) {
   }));
 }
 
+// Qui a fait quoi, le jour le plus récent d'abord : mes saisies une par une, et le total du jour de chaque autre membre.
+export function habitLog(state, habit) {
+  const mine = habitEntries(state, habit.id).map(({ id, day, value }) => ({ id, day, value, mine: true }));
+  const theirs = memberTotals(state, habit).flatMap((m) =>
+    [...m.totals].filter(([, value]) => value > 0).map(([day, value]) => ({ day, value, mine: false, author: m.name })));
+  return [...mine, ...theirs].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}
+
 // Restaure une sauvegarde, y compris les éléments supprimés depuis.
 export function restore(current, backup) {
   const now = Date.now();

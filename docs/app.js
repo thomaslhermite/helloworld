@@ -433,8 +433,8 @@ function openHabit(id, day) {
   const common = !!session && c.isCommon(habit);
   const totals = common ? c.countedTotals(state, habit) : c.dayTotals(state, id);
   const s = c.stats(habit, totals, today);
-  const entries = c.habitEntries(state, id);
   const others = common ? contributions(habit) : session ? c.memberTotals(state, habit) : [];
+  const log = c.habitLog(state, habit).filter((e) => e.mine || session);
   const error = h('p', { class: 'error', role: 'alert' });
   const refresh = () => { save(); const y = sheet.scrollTop; openHabit(id, day); sheet.scrollTop = y; };
   const stat = (value, label) => h('div', { class: 'stat' }, h('b', null, value), h('span', { class: 'muted' }, label));
@@ -489,12 +489,14 @@ function openHabit(id, day) {
         h('span', { class: 'muted' }, `${progressText(common ? { ...habit, goal: null } : habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
     }))] : []),
     habit.ownerId ? '' : settings(),
-    h('h2', null, others.length ? 'Mes saisies' : 'Saisies'),
-    entries.length
-      ? h('div', null, ...entries.slice(0, 50).map((e) => h('div', { class: 'row' },
-        h('span', { class: 'grow' }, relativeDay(e.day)), h('strong', null, amount(habit, e.value)),
-        h('button', { class: 'icon', 'aria-label': `Supprimer ${amount(habit, e.value)}, ${relativeDay(e.day)}`, onclick: () => { c.removeEntry(state, e.id); refresh(); } }, '×'))),
-        entries.length > 50 && h('p', { class: 'muted' }, 'Seules les 50 dernières saisies sont affichées.'))
+    h('h2', null, others.length ? 'Qui a fait quoi' : 'Saisies'),
+    log.length
+      ? h('div', null, ...log.slice(0, 50).map((e) => h('div', { class: 'row log' },
+        h('span', { class: 'grow' }, others.length ? h('strong', null, e.mine ? 'Vous' : e.author) : null,
+          h('span', { class: others.length ? 'sub' : '' }, relativeDay(e.day))),
+        h('strong', null, amount(habit, e.value)),
+        e.mine ? h('button', { class: 'icon', 'aria-label': `Supprimer ${amount(habit, e.value)}, ${relativeDay(e.day)}`, onclick: () => { c.removeEntry(state, e.id); refresh(); } }, '×') : h('span', { class: 'icon' }))),
+        log.length > 50 && h('p', { class: 'muted' }, 'Seules les 50 dernières lignes sont affichées.'))
       : h('p', { class: 'muted' }, 'Aucune saisie pour le moment.'));
 }
 

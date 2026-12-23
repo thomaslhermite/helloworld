@@ -41,6 +41,7 @@ L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle h
 Deux catégories : **Récurrent** (tâches de la maison…) et **Autres habitudes**, au choix dans le réglage de l'habitude,
 tout comme la fréquence : quotidienne, hebdomadaire ou mensuelle.
 Toucher une habitude ouvre son historique et ses réglages (modifier, archiver, déplacer).
+Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et la quantité.
 
 ## Partager des habitudes
 

@@ -117,5 +117,8 @@ test('compteur commun : récurrente et partagée seulement', () => {
   assert.deepEqual(counted('cuisine'), { '2026-03-02': 3, '2026-03-03': 2 });
   assert.deepEqual(counted('lecture'), { '2026-03-02': 1 });
   assert.deepEqual(counted('perso'), { '2026-03-02': 1 });
+  assert.deepEqual(c.habitLog(s, s.habits.cuisine).map((e) => [e.day, e.mine ? 'moi' : e.author, e.value]),
+    [['2026-03-03', 'Elle', 2], ['2026-03-02', 'moi', 1], ['2026-03-02', 'Elle', 2]]);
+  assert.equal(c.habitLog(s, s.habits.perso).length, 1, 'habitude privée : mes saisies seulement');
   assert.equal(c.streak(s.habits.cuisine, c.countedTotals(s, s.habits.cuisine), '2026-03-03'), 2);
 });
