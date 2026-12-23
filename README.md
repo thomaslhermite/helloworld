@@ -31,8 +31,8 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
 ## Accueil
 
-En haut, les tâches marquées **Urgente**, jusqu'à leur suppression. Puis les habitudes qu'il reste à faire
-(les manquées d'abord), à noter directement avec **+**. Ensuite, les nouveautés du jour :
+En haut, les tâches marquées **Urgente**, jusqu'à leur suppression. Puis les habitudes en retard (en rouge)
+et les quotidiennes pas encore faites, à noter directement avec **+**. Ensuite, les nouveautés du jour :
 les habitudes, anecdotes et tâches ajoutées aujourd'hui, avec l'auteur et l'heure. Seul ce qui est partagé
 est visible par les autres membres.
 
