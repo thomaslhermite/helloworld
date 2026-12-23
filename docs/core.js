@@ -160,6 +160,19 @@ export function merge(a, b, { send = false } = {}) {
   return out;
 }
 
+// Tâche de la maison : récurrente et partagée, faite pour tout le monde dès que l'un la fait.
+export const isCommon = (habit) => habit.recurring && !!(habit.ownerId || habit.shared);
+
+// Les totaux par jour qui comptent pour l'objectif : les miens, plus ceux du foyer si elle est commune.
+export function countedTotals(state, habit) {
+  const totals = dayTotals(state, habit.id);
+  if (!isCommon(habit)) return totals;
+  for (const m of memberTotals(state, habit)) {
+    for (const [day, v] of m.totals) totals.set(day, round((totals.get(day) ?? 0) + v));
+  }
+  return totals;
+}
+
 // --- Anecdotes ---
 
 export const addAnecdote = (state, text, shared) =>

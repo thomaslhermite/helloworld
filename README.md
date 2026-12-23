@@ -47,7 +47,8 @@ Toucher une habitude ouvre son historique et ses réglages (modifier, archiver, 
 1. **Roue > Inviter quelqu'un** : la personne crée son compte avec le code (une seule utilisation, 7 jours).
 2. Dans le réglage d'une habitude, cocher **Partager avec mon foyer**.
 
-Chacun fait ses propres saisies. Pour une habitude partagée, les membres voient les totaux par jour des autres.
+Chacun fait ses propres saisies. Dans la catégorie **Récurrent**, le compteur d'une habitude partagée est commun :
+dès que l'un l'a fait, c'est fait pour tout le foyer. Pour une habitude partagée, les membres voient les totaux par jour des autres.
 Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
 
 ## Anecdotes

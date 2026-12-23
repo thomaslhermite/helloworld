@@ -247,11 +247,11 @@ function habitsScreen() {
 }
 
 function habitCard(habit, day) {
-  const totals = c.dayTotals(state, habit.id);
+  const totals = session ? c.countedTotals(state, habit) : c.dayTotals(state, habit.id);
   const total = c.periodTotal(habit, totals, day);
   const dayEntries = c.habitEntries(state, habit.id).filter((e) => e.day === day);
   const ratio = habit.goal ? Math.min(1, total / habit.goal) : 0;
-  const dayNote = habit.period !== 'day' && dayEntries.length ? ` · ${fmt(totals.get(day))} ce jour` : '';
+  const dayNote = habit.period !== 'day' && totals.get(day) ? ` · ${fmt(totals.get(day))} ce jour` : '';
   return h('div', { class: `card col${habit.color}` },
     h('div', { class: 'habit' },
       h('button', { class: 'open', 'data-key': `open-${habit.id}`, onclick: () => openHabit(habit.id, day) },
@@ -271,8 +271,15 @@ function habitCard(habit, day) {
     sharedLine(habit, day));
 }
 
+// Qui a fait quoi, moi compris.
+const contributions = (habit) => [{ name: 'Vous', totals: c.dayTotals(state, habit.id) }, ...c.memberTotals(state, habit)];
+
 function sharedLine(habit, day) {
   if (!habit.shared || !session) return null;
+  if (c.isCommon(habit)) {
+    const done = contributions(habit).map((m) => [m.name, c.periodTotal(habit, m.totals, day)]).filter(([, n]) => n > 0);
+    return h('p', { class: 'shared' }, `Commune · ${done.map(([name, n]) => `${name} : ${fmt(n)}`).join(' · ') || 'pas encore fait'}`);
+  }
   const others = c.memberTotals(state, habit).map((m) => `${m.name} : ${fmt(c.periodTotal(habit, m.totals, day))}`);
   return h('p', { class: 'shared' }, `Partagée${others.length ? ` · ${others.join(' · ')}` : ''}`);
 }
@@ -397,7 +404,7 @@ function editHabit(habit, preset) {
         h('input', { type: 'checkbox', name: 'shared', checked: !!v.shared && !!(session || habit), disabled: !session }),
         h('span', null, h('strong', null, 'Partager avec mon foyer'),
           h('span', { class: 'sub' }, session
-            ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app.'
+            ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app. Dans la catégorie Récurrent, le compteur est commun : dès que l’un l’a fait, c’est fait pour tous.'
             : 'Il faut d’abord se connecter, avec la roue en haut à droite de l’écran.'))),
       error,
       h('button', { class: 'btn primary' }, 'Enregistrer')),
@@ -423,10 +430,11 @@ function openHabit(id, day) {
   const habit = c.findHabit(state, id);
   if (!habit) return sheet.close();
   const today = c.dayKey();
-  const totals = c.dayTotals(state, id);
+  const common = !!session && c.isCommon(habit);
+  const totals = common ? c.countedTotals(state, habit) : c.dayTotals(state, id);
   const s = c.stats(habit, totals, today);
   const entries = c.habitEntries(state, id);
-  const others = session ? c.memberTotals(state, habit) : [];
+  const others = common ? contributions(habit) : session ? c.memberTotals(state, habit) : [];
   const error = h('p', { class: 'error', role: 'alert' });
   const refresh = () => { save(); const y = sheet.scrollTop; openHabit(id, day); sheet.scrollTop = y; };
   const stat = (value, label) => h('div', { class: 'stat' }, h('b', null, value), h('span', { class: 'muted' }, label));
@@ -467,7 +475,7 @@ function openHabit(id, day) {
         field('Jour', h('input', { name: 'day', type: 'date', max: today, value: day }))),
       error,
       h('button', { class: 'btn primary' }, 'Ajouter')),
-    h('h2', null, others.length ? 'Ma fréquence' : 'Fréquence'),
+    h('h2', null, common ? 'Fréquence du foyer' : others.length ? 'Ma fréquence' : 'Fréquence'),
     h('div', { class: 'stats' },
       stat(amount(habit, s.total7), 'sur 7 jours'),
       stat(amount(habit, s.perDay), s.span === 1 ? 'en moyenne par jour' : `par jour en moyenne (${s.span} j)`),
@@ -478,7 +486,7 @@ function openHabit(id, day) {
     ...(others.length ? [h('h2', null, 'Le foyer'), h('div', { class: 'stats' }, ...others.map((m) => {
       const o = c.stats(habit, m.totals, today);
       return h('div', { class: 'stat' }, h('b', null, m.name),
-        h('span', { class: 'muted' }, `${progressText(habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
+        h('span', { class: 'muted' }, `${progressText(common ? { ...habit, goal: null } : habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
     }))] : []),
     habit.ownerId ? '' : settings(),
     h('h2', null, others.length ? 'Mes saisies' : 'Saisies'),

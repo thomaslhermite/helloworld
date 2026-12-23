@@ -103,3 +103,19 @@ test('déplacer une habitude : seulement parmi celles de sa catégorie', () => {
   c.moveHabit(s, 'b', 1);
   assert.equal(ids(), 'dxba');
 });
+
+test('compteur commun : récurrente et partagée seulement', () => {
+  const s = c.emptyState();
+  for (const [id, recurring, shared] of [['cuisine', true, true], ['lecture', false, true], ['perso', true, false]]) {
+    c.put(s, 'habits', habit({ id, recurring, shared, goal: 1 }));
+    c.addEntry(s, id, '2026-03-02', 1);
+  }
+  s.shared.members = [{ id: 'u2', name: 'Elle' }];
+  s.shared.totals = ['cuisine', 'lecture', 'perso'].flatMap((habitId) =>
+    ['2026-03-02', '2026-03-03'].map((day) => ({ habitId, userId: 'u2', day, total: 2 })));
+  const counted = (id) => Object.fromEntries(c.countedTotals(s, s.habits[id]));
+  assert.deepEqual(counted('cuisine'), { '2026-03-02': 3, '2026-03-03': 2 });
+  assert.deepEqual(counted('lecture'), { '2026-03-02': 1 });
+  assert.deepEqual(counted('perso'), { '2026-03-02': 1 });
+  assert.equal(c.streak(s.habits.cuisine, c.countedTotals(s, s.habits.cuisine), '2026-03-03'), 2);
+});
