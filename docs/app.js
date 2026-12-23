@@ -163,9 +163,8 @@ function render() {
   const focused = document.activeElement?.dataset?.key;
   tabs.replaceChildren(...Object.entries(TABS).map(([id, label]) => h('button', {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
-    class: id === 'home' && 'home', 'aria-label': id === 'home' && label,
-    onclick: () => goTo(id),
-  }, id === 'home' ? drawing('home') : label)));
+    class: id === 'home' && 'home', onclick: () => goTo(id),
+  }, drawing(id), h('span', null, label))));
   main.replaceChildren(settingsButton(), ...{ home: homeScreen, habits: habitsScreen, meals: mealsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
   if (focused && !sheet.open) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
@@ -176,6 +175,10 @@ const DRAWINGS = {
     'M19.4 13.5a7.6 7.600 0 0 0 0-3l2-1.500-2-3.500-2.400 1a7.600 7.600 0 0 0-2.600-1.500L14 2.500h-4l-.4 2.500A7.600 7.600 0 0 0 7 6.500l-2.400-1-2 3.500 2 1.500a7.600 7.600 0 0 0 0 3l-2 1.500 2 3.500 2.400-1a7.600 7.600 0 0 0 2.600 1.500l.4 2.500h4l.4-2.500a7.600 7.600 0 0 0 2.600-1.500l2.400 1 2-3.500Z',
   ],
   home: ['M3.500 11.500 12 4l8.500 7.500', 'M6 9.500V20h4.500v-5.500h3V20H18V9.500'],
+  habits: ['M4.500 10.500A7.800 7.800 0 0 1 18.600 7.500', 'M19 3.800v4h-4', 'M19.500 13.500A7.800 7.800 0 0 1 5.400 16.500', 'M5 20.200v-4h4', 'm9.300 12.200 2 2 3.600-4'],
+  meals: ['M7 3.500v17M4 3.500v4.500a3 3 0 0 0 6 0V3.500', 'M17 20.500v-17c-2.300 1-3.500 3.700-3.500 7.500v2H17'],
+  anecdotes: ['M12 4c5 0 8.500 2.800 8.500 6.600S17 17.200 12 17.200c-.8 0-1.600-.1-2.300-.2L5 20.500l1.200-5C4.500 14.300 3.500 12.600 3.500 10.600 3.500 6.800 7 4 12 4Z', 'M8.300 10.700h.01M12 10.700h.01M15.700 10.700h.01'],
+  todos: ['m4 6.500 1.500 1.500L8 5.200M4 12.500 5.500 14 8 11.200M4 18.500 5.500 20 8 17.200', 'M11.500 7H20M11.500 13H20M11.500 19H20'],
 };
 const svg = (tag, attrs, ...children) => {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -1050,7 +1053,7 @@ function mealsScreen() {
     h('h2', null, 'Ces 2 derniers soirs'),
     h('div', { class: 'card meals' }, ...c.slots(2, true).map((at) => line(at, 'Noter ce repas'))),
     h('button', { class: 'btn primary', onclick: () => editMeal(next.find((at) => !c.mealAt(state, at)) ?? next[0]) }, 'Ajouter un repas'),
-    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 21 h, et coche « Préparer le repas » pour qui l’a préparé.')
+    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 21 h, et coche « Préparer le repas » pour qui l’a préparé.')
       : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Pour que les repas comptent dans les points, ajoutez la tâche « Préparer le repas ». Elle se cochera toute seule.'),
         h('button', { class: 'btn', onclick: () => editHabit(null, IDEAS.find((x) => x.name === c.MEAL_HABIT)) }, 'Ajouter la tâche')),
   ];

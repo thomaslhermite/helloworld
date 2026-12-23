@@ -123,8 +123,6 @@ select {
 .check input { width: 26px; height: 26px; min-height: 0; margin: 0; flex: none; padding: 0; appearance: auto; -webkit-appearance: auto; accent-color: var(--accent); }
 .code { font-size: 28px; font-weight: 700; letter-spacing: .08em; text-align: center; padding: 14px; background: var(--card); border-radius: 14px; user-select: all; -webkit-user-select: all; }
 ol.muted { padding-left: 22px; }
-#tabs button { font-size: 13px; letter-spacing: -.01em; }
-@media (max-width: 350px) { #tabs button { font-size: 12px; } }
 #toast button { margin-left: 14px; min-height: 0; font-weight: 700; text-decoration: underline; }
 #toast.on { pointer-events: auto; }
 dialog #toast { bottom: auto; top: calc(env(safe-area-inset-top) + 14px); }
@@ -163,11 +161,9 @@ h1 { padding-right: 44px; }
   position: absolute; right: 6px; top: calc(env(safe-area-inset-top) + 15px); width: 44px; height: 44px;
   display: grid; place-items: center; color: var(--muted);
 }
-.gear svg, .home svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.gear svg, #tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .gear[aria-current] { color: var(--accent); }
 .gear.alert::after { content: ''; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
-#tabs .home { flex: 0 0 72px; display: grid; place-items: center; }
-.home svg { width: 25px; height: 25px; stroke-linecap: round; }
 .tag { display: inline-block; margin: 0 0 6px; padding: 2px 9px; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--danger); border: 1.5px solid; }
 .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .idea { padding: 0 14px; border-radius: 22px; border: 1.5px dashed var(--muted); font-size: 15px; font-weight: 600; }
@@ -294,5 +290,5 @@ a { color: var(--accent); }
 .chips + .other { margin-top: 10px; }
 .dishes { margin: -4px 0 16px; }
 .dishes p { margin: 0 0 6px; }
-#tabs .home { flex-basis: 54px; }
-#tabs button { min-width: 0; padding: 0 2px; }
+#tabs button { min-width: 0; padding: 7px 0 5px; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 11.5px; letter-spacing: 0; }
+#tabs svg { width: 26px; height: 26px; stroke-linecap: round; }
