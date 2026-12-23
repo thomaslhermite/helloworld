@@ -313,6 +313,7 @@ const IDEAS = [
   { name: 'Façades de la cuisine', emoji: '🧼', recurring: true, shared: true, period: 'month', effort: 5 },
   { name: 'Four et micro-ondes', emoji: '🔥', recurring: true, shared: true, period: 'month', effort: 8 },
   { name: 'Nettoyer le lave-vaisselle', emoji: '💦', recurring: true, shared: true, period: 'month', effort: 3 },
+  { name: 'Faire les vitres', emoji: '🪟', recurring: true, shared: true, period: 'month', effort: 8 },
 ];
 
 function habitsScreen() {
