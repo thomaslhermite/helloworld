@@ -197,7 +197,7 @@ function homeScreen() {
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
     ...(urgent.length ? [h('h2', null, 'Urgent'), ...urgent.map((t) => todoCard(t, { tag: false }))] : []),
-    ...(toDo.length ? [h('h2', null, 'Habitudes à faire'), ...toDo.map((x) => habitCard(x, today))] : []),
+    ...(toDo.length ? [h('h2', null, 'Habitudes à faire'), ...toDo.map((x) => homeHabit(x, today))] : []),
     ...(urgent.length || toDo.length ? [h('h2', null, 'Nouveautés du jour')] : []),
     ...events.map((x) => h('button', { class: 'card event', 'data-key': `event-${x.id}`, onclick: () => goTo(x.kind) },
       h('span', { class: 'row' },
@@ -250,18 +250,19 @@ function habitsScreen() {
 }
 
 // Vert : fait. Orange : à faire. Rouge : manqué. Toujours avec un mot, pas seulement une couleur.
-function statusBadge(habit, totals, day) {
+function statusOf(habit, totals, day) {
   const status = c.status(habit, totals, day, c.dayKey());
-  if (!status) return null;
-  const [color, label] = {
-    done: ['ok', habit.direction === 'max' ? 'Respecté' : 'Fait'],
-    todo: ['todo', 'À faire'],
-    late: ['late', `Pas fait ${{ day: 'hier', week: 'la semaine dernière', month: 'le mois dernier' }[habit.period]}`],
-    missed: ['late', 'Pas fait'],
-    over: ['late', 'Dépassé'],
+  return status && {
+    done: { color: 'ok', label: habit.direction === 'max' ? 'Respecté' : 'Fait' },
+    todo: { color: 'todo', label: 'À faire' },
+    late: { color: 'late', label: `Pas fait ${{ day: 'hier', week: 'la semaine dernière', month: 'le mois dernier' }[habit.period]}` },
+    missed: { color: 'late', label: 'Pas fait' },
+    over: { color: 'late', label: 'Dépassé' },
   }[status];
-  return h('span', { class: `status ${color}` }, label);
 }
+// Le nom, suivi de la pastille de couleur.
+const nameLine = (habit, status) => h('span', { class: 'title' }, h('span', { class: 'name' }, habit.name),
+  status ? h('span', { class: `dot ${status.color}`, 'aria-hidden': 'true' }) : null);
 
 // Hors connexion à un compte, seules mes saisies comptent.
 const totalsOf = (st, habit) => (session ? c.countedTotals(st, habit) : c.dayTotals(st, habit.id));
@@ -270,15 +271,16 @@ function habitCard(habit, day) {
   const totals = totalsOf(state, habit);
   const total = c.periodTotal(habit, totals, day);
   const dayEntries = c.habitEntries(state, habit.id).filter((e) => e.day === day);
+  const status = statusOf(habit, totals, day);
   const ratio = habit.goal ? Math.min(1, total / habit.goal) : 0;
   const dayNote = habit.period !== 'day' && totals.get(day) ? ` · ${fmt(totals.get(day))} ce jour` : '';
   return h('div', { class: `card col${habit.color}` },
     h('div', { class: 'habit' },
       h('button', { class: 'open', 'data-key': `open-${habit.id}`, onclick: () => openHabit(habit.id, day) },
         icon(habit),
-        h('span', { class: 'grow' }, h('span', { class: 'name' }, habit.name),
+        h('span', { class: 'grow' }, nameLine(habit, status),
           h('span', { class: 'sub' }, progressText(habit, total).replace(/ · .*/, '') + dayNote),
-          statusBadge(habit, totals, day))),
+          status ? h('span', { class: `status ${status.color}` }, status.label) : null)),
       h('button', {
         class: 'round', 'aria-label': `Annuler la dernière saisie : ${habit.name}`, 'data-key': `minus-${habit.id}`,
         disabled: !dayEntries.length,
@@ -287,10 +289,8 @@ function habitCard(habit, day) {
       h('button', {
         class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
         onclick: () => {
-          const { id } = c.addEntry(state, habit.id, day, habit.step);
+          c.addEntry(state, habit.id, day, habit.step);
           save();
-          // Sur l'accueil, la carte disparaît une fois l'objectif atteint : proposer d'annuler.
-          if (tab === 'home') toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
         },
       }, '+')),
     habit.goal ? h('div', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${ratio * 100}%` } })) : null,
@@ -299,6 +299,29 @@ function habitCard(habit, day) {
 
 // Qui a fait quoi, moi compris.
 const contributions = (habit) => [{ name: 'Vous', totals: c.dayTotals(state, habit.id) }, ...c.memberTotals(state, habit)];
+
+// Accueil : une ligne par habitude. La couleur dit l'urgence, la forme du contour dit la fréquence.
+const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel' };
+function homeHabit(habit, day) {
+  const totals = totalsOf(state, habit);
+  const total = c.periodTotal(habit, totals, day);
+  const status = statusOf(habit, totals, day);
+  return h('div', { class: `card habit due ${habit.period} col${habit.color}` },
+    h('button', { class: 'open', 'data-key': `open-${habit.id}`, onclick: () => openHabit(habit.id, day) },
+      icon(habit),
+      h('span', { class: 'grow' }, nameLine(habit, status),
+        h('span', { class: 'sub' }, h('strong', null, EVERY[habit.period]),
+          ` · ${status.color === 'late' ? 'en retard' : 'à faire'}${total > 0 ? ` · ${fmt(total)} / ${amount(habit, habit.goal)}` : ''}`))),
+    h('button', {
+      class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
+      onclick: () => {
+        const { id } = c.addEntry(state, habit.id, day, habit.step);
+        save();
+        // La ligne disparaît une fois l'objectif atteint : proposer d'annuler.
+        toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
+      },
+    }, '+'));
+}
 
 function sharedLine(habit, day) {
   if (!habit.shared || !session) return null;

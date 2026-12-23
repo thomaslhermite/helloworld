@@ -31,8 +31,9 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
 ## Accueil
 
-En haut, les tâches marquées **Urgente**, jusqu'à leur suppression. Puis les habitudes en retard (en rouge)
-et les quotidiennes pas encore faites, à noter directement avec **+**. Ensuite, les nouveautés du jour :
+En haut, les tâches marquées **Urgente**, jusqu'à leur suppression. Puis les habitudes à faire, en retard
+d'abord, à noter directement avec **+**. La pastille dit l'urgence (rouge : en retard, orange : à faire) et le contour
+la fréquence : trait plein pour quotidien, tirets pour hebdomadaire, double trait pour mensuel. Ensuite, les nouveautés du jour :
 les habitudes, anecdotes et tâches ajoutées aujourd'hui, avec l'auteur et l'heure. Seul ce qui est partagé
 est visible par les autres membres.
 

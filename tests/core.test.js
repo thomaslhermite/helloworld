@@ -145,7 +145,7 @@ test('état : vert fait, orange à faire, rouge manqué', () => {
   assert.equal(c.status({ ...day, goal: null }, t({}), '2026-03-04', '2026-03-04'), null);
 });
 
-test('habitudes à faire : en retard d’abord, puis les quotidiennes seulement', () => {
+test('habitudes à faire : en retard d’abord, puis par fréquence', () => {
   const s = c.emptyState();
   const add = (id, o) => c.put(s, 'habits', habit({ id, goal: 1, direction: 'min', period: 'day', createdDay: '2026-03-04', ...o }));
   add('mois', { period: 'month' });
@@ -156,5 +156,5 @@ test('habitudes à faire : en retard d’abord, puis les quotidiennes seulement'
   add('archivee', { archived: true });
   add('retard', { period: 'week', createdDay: '2026-02-23' });
   c.addEntry(s, 'faite', '2026-03-04', 1);
-  assert.deepEqual(c.habitsToDo(s, '2026-03-04').map((h) => h.id), ['retard', 'jour']);
+  assert.deepEqual(c.habitsToDo(s, '2026-03-04').map((h) => h.id), ['retard', 'jour', 'mois']);
 });
