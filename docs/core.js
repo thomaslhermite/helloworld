@@ -4,9 +4,9 @@ export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois' };
 export const COLOR_COUNT = 8;
 export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos'];
 export const MAX_TEXT = 5000;
-// À augmenter quand KINDS change : l'app redemande alors tout au serveur, au lieu de
+// À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 3;
+const SCHEMA = 4;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule.
@@ -200,8 +200,8 @@ export const lastWeek = (anecdotes, today) =>
 
 // --- Tâches : une tâche partagée est commune, chaque membre peut la modifier ou la supprimer ---
 
-export const addTodo = (state, text, shared) =>
-  put(state, 'todos', { id: newId(), text, shared, day: dayKey(), at: Date.now(), deleted: false });
+export const addTodo = (state, text, shared, urgent = false) =>
+  put(state, 'todos', { id: newId(), text, shared, urgent, day: dayKey(), at: Date.now(), deleted: false });
 
 const newest = (a, b) => (!a || (b && b.updatedAt > a.updatedAt) ? b : a);
 
@@ -230,7 +230,7 @@ export function visibleTodos(state) {
     .map((id) => newest(state.todos[id], state.shared.todos[id]))
     .filter((t) => !t.deleted)
     .map((t) => ({ ...t, mine: !t.ownerId, author: names.get(t.ownerId) ?? 'Le foyer' }))
-    .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => b.urgent - a.urgent || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 
 // --- Accueil : ce qui a été ajouté un jour donné, par moi ou par le foyer, le plus récent d'abord ---
@@ -366,6 +366,7 @@ export function normalize(raw) {
       out[kind][a.id] = {
         id: a.id, text: String(a.text ?? '').slice(0, MAX_TEXT), day: a.day, at: num(a.at) ? a.at : a.updatedAt,
         shared: !!a.shared, deleted: !!a.deleted, updatedAt: a.updatedAt,
+        ...(kind === 'todos' && { urgent: !!a.urgent }),
         ...(kind === 'todos' && a.ownerId && { ownerId: String(a.ownerId) }), // tâche d'un autre membre
       };
     }

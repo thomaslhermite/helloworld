@@ -168,3 +168,4 @@ h1 { padding-right: 44px; }
 .gear.alert::after { content: ''; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
 #tabs .home { flex: 0 0 72px; display: grid; place-items: center; }
 .home svg { width: 25px; height: 25px; stroke-linecap: round; }
+.tag { display: inline-block; margin: 0 0 6px; padding: 2px 9px; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--danger); border: 1.5px solid; }

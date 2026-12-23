@@ -159,10 +159,11 @@ test('tâches : communes si partagées, privées sinon', async () => {
   assert.ok(!JSON.stringify(await b.sync()).includes('cadeau'));
   assert.deepEqual(texts(b), ['pain']);
 
-  c.editTodo(b.state, pain.id, { text: 'pain complet', shared: false }); // ne peut pas la privatiser
+  c.editTodo(b.state, pain.id, { text: 'pain complet', shared: false, urgent: true }); // ne peut pas la privatiser
   assert.deepEqual(texts(b), ['pain complet'], 'visible avant même l’envoi');
   await b.sync(); await a.sync();
   assert.deepEqual(texts(a), ['cadeau secret', 'pain complet']);
+  assert.equal(c.visibleTodos(a.state)[0].id, pain.id, 'urgente : en premier, même marquée par l’autre');
   assert.deepEqual([a.state.todos[pain.id].shared, a.state.todos[pain.id].ownerId], [true, undefined]);
 
   const undo = c.removeTodo(b.state, pain.id);

@@ -189,17 +189,19 @@ const EVENTS = { habits: 'ajouté une habitude', anecdotes: 'raconté une anecdo
 
 function homeScreen() {
   const today = c.dayKey();
-  const events = c.eventsOn(state, today);
+  const urgent = c.visibleTodos(state).filter((t) => t.urgent);
+  const events = c.eventsOn(state, today).filter((x) => !urgent.some((t) => t.id === x.id)); // déjà au-dessus
   const time = (at) => new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+    ...(urgent.length ? [h('h2', null, 'Urgent'), ...urgent.map((t) => todoCard(t, { tag: false })), h('h2', null, 'Nouveautés du jour')] : []),
     ...events.map((x) => h('button', { class: 'card event', 'data-key': `event-${x.id}`, onclick: () => goTo(x.kind) },
       h('span', { class: 'row' },
         h('span', { class: 'sub grow' }, h('strong', null, x.mine ? 'Vous' : x.author), ` ${x.mine ? 'avez' : 'a'} ${EVENTS[x.kind]}`),
         x.at ? h('span', { class: 'sub' }, time(x.at)) : null),
       h('span', { class: 'excerpt' }, x.text))),
-    !events.length && h('p', { class: 'card empty muted' }, 'Rien de nouveau aujourd’hui. Les habitudes, anecdotes et tâches ajoutées dans la journée apparaîtront ici, avec le nom de la personne.'),
+    !events.length && h('p', { class: 'card empty muted' }, urgent.length ? 'Rien d’autre aujourd’hui.' : 'Rien de nouveau aujourd’hui. Les habitudes, anecdotes et tâches ajoutées dans la journée apparaîtront ici, avec le nom de la personne.'),
   ].filter(Boolean);
 }
 
@@ -528,6 +530,16 @@ let stopDictation = null;
 let shownAnecdotes = 30;
 const heart = (on) => h('span', { 'aria-hidden': 'true' }, on ? '♥' : '♡');
 
+function todoCard(t, { tag = true } = {}) {
+  return h('article', { class: `card${t.urgent ? ' urgent' : ''}` },
+    tag && t.urgent && h('p', { class: 'tag' }, 'Urgent') || '',
+    h('p', { class: 'story' }, t.text),
+    h('div', { class: 'row' },
+      h('span', { class: 'sub grow' }, byline(t)),
+      h('button', { class: 'link', 'data-key': `todo-${t.id}`, 'aria-label': `Modifier : ${t.text}`, onclick: () => editNote('todos', t) }, 'Modifier'),
+      h('button', { class: 'icon', 'aria-label': `Supprimer : ${t.text}`, onclick: () => toast(NOTES.todos.removed, discard('todos', t)) }, '×')));
+}
+
 function todosScreen() {
   const all = c.visibleTodos(state);
   return [
@@ -535,12 +547,7 @@ function todosScreen() {
     h('button', { class: 'btn primary', 'data-key': 'todo-new', onclick: () => editNote('todos') }, 'Ajouter une tâche'),
     h('button', { class: 'btn', 'data-key': 'todo-review', disabled: !all.length, onclick: () => review('todos') },
       `Passer en revue (${all.length})`),
-    h('div', { class: 'anecdotes' }, ...all.map((t) => h('article', { class: 'card' },
-      h('p', { class: 'story' }, t.text),
-      h('div', { class: 'row' },
-        h('span', { class: 'sub grow' }, byline(t)),
-        h('button', { class: 'link', 'data-key': `todo-${t.id}`, 'aria-label': `Modifier : ${t.text}`, onclick: () => editNote('todos', t) }, 'Modifier'),
-        h('button', { class: 'icon', 'aria-label': `Supprimer : ${t.text}`, onclick: () => toast(NOTES.todos.removed, discard('todos', t)) }, '×'))))),
+    h('div', { class: 'anecdotes' }, ...all.map((t) => todoCard(t))),
     !all.length && h('p', { class: 'muted empty' }, 'Rien à faire. Les tâches partagées sont communes : chacun peut les modifier ou les supprimer pour tout le foyer.'),
   ].filter(Boolean);
 }
@@ -613,14 +620,18 @@ function editNote(kind, a) {
         const value = text.value.trim();
         if (!value) return void (error.textContent = words.missing);
         const share = session ? e.target.elements.shared.checked : shared;
-        if (a) words.edit(a.id, { text: value, shared: share });
-        else words.add(state, value, share);
+        const urgent = !!e.target.elements.urgent?.checked;
+        if (a) words.edit(a.id, { text: value, shared: share, ...(kind === 'todos' && { urgent }) });
+        else words.add(state, value, share, urgent);
         if (!a) localStorage.removeItem(key);
         save();
         sheet.close();
       },
     },
       ...(keyboardMic ? [status, text] : [recorder.supported ? mic : '', text, status]),
+      kind === 'todos' ? h('label', { class: 'check' },
+        h('input', { type: 'checkbox', name: 'urgent', checked: !!a?.urgent }),
+        h('span', null, h('strong', null, 'Urgente'), h('span', { class: 'sub' }, 'Affichée en haut de l’accueil.'))) : '',
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', name: 'shared', checked: shared && !!session, disabled: !session || !!a?.ownerId }),
         h('span', null, h('strong', null, 'Partager avec mon foyer'), h('span', { class: 'sub' }, hint))),
@@ -694,7 +705,7 @@ function review(kind, everything = false) {
       h('span', { class: 'stamp keep', 'aria-hidden': 'true' }, keepText),
       h('span', { class: 'stamp drop', 'aria-hidden': 'true' }, drop),
       h('p', { class: 'story' }, a.text),
-      h('p', { class: 'sub' }, byline(a) + (todos ? '' : ` · ${a.votes} vote${a.votes > 1 ? 's' : ''}`)));
+      h('p', { class: 'sub' }, (a.urgent ? 'Urgent · ' : '') + byline(a) + (todos ? '' : ` · ${a.votes} vote${a.votes > 1 ? 's' : ''}`)));
     let done = false;
     const go = (keep) => {
       if (done) return;

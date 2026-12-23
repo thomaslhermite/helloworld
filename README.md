@@ -31,7 +31,8 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
 ## Accueil
 
-Les habitudes, anecdotes et tâches ajoutées aujourd'hui, avec l'auteur et l'heure. Seul ce qui est partagé
+En haut, les tâches marquées **Urgente**, jusqu'à leur suppression. Ensuite, les nouveautés du jour :
+les habitudes, anecdotes et tâches ajoutées aujourd'hui, avec l'auteur et l'heure. Seul ce qui est partagé
 est visible par les autres membres.
 
 ## Habitudes
