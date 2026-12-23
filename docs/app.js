@@ -296,6 +296,7 @@ function homeScreen() {
 // Raccourcis de la catégorie Récurrent, tant que l'habitude n'existe pas.
 const IDEAS = [
   { name: 'Faire les surfaces', emoji: '🧽', recurring: true, shared: true },
+  { name: 'Préparer le repas', emoji: '🍳', recurring: true, shared: true },
   { name: 'Ranger la cuisine', emoji: '🍽️', recurring: true, shared: true },
   { name: 'Sortir les poubelles', emoji: '🗑️', recurring: true, shared: true, period: 'week' },
   { name: 'Faire une lessive', emoji: '🧺', recurring: true, shared: true },
