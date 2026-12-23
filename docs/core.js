@@ -1,17 +1,18 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const COLOR_COUNT = 8;
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories'];
+// Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
+export const COMMON = ['todos', 'meals', 'categories'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 7;
+const SCHEMA = 8;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -265,6 +266,52 @@ export function visibleTodos(state) {
     .sort((a, b) => b.urgent - a.urgent || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 
+// --- Catégories d'habitudes : communes au couple ---
+// Celles de départ ne sont pas enregistrées ; ce qu'on en change l'est, avec la même `key`.
+// Ainsi, deux téléphones partent de la même liste sans créer de doublons.
+
+export const OTHER = 'autres'; // reçoit les habitudes sans catégorie : toujours là, toujours la dernière
+export const PERSONAL = 'perso';
+const FIRST_CATEGORIES = [
+  ['cuisine', '🍳', 'Cuisine'], ['lessive', '🧺', 'Lessive'], ['sols', '🧹', 'Sols'], ['sanitaires', '🚿', 'Sanitaires'],
+  [PERSONAL, '🌱', 'Perso'], [OTHER, '🏡', 'Autres'],
+].map(([key, emoji, name], order) => ({ key, emoji, name, order, gone: false }));
+
+function allCategories(state) {
+  const out = new Map(FIRST_CATEGORIES.map((x) => [x.key, x]));
+  for (const id of new Set([...Object.keys(state.categories), ...Object.keys(state.shared.categories)])) {
+    const x = newest(state.categories[id], state.shared.categories[id]);
+    if (!x.deleted && !(out.get(x.key)?.updatedAt >= x.updatedAt)) out.set(x.key, x);
+  }
+  return out;
+}
+export const categories = (state) => [...allCategories(state).values()].filter((x) => !x.gone || x.key === OTHER)
+  .sort((a, b) => (a.key === OTHER) - (b.key === OTHER) || a.order - b.order || (a.key < b.key ? -1 : 1));
+
+const GUESSES = [
+  ['lessive', /lessive|linge|repass/], ['cuisine', /cuisine|repas|surface|four|micro-?onde|vaisselle|frigo/],
+  ['sols', /aspirateur|serpill|balai|\bsols?\b/], ['sanitaires', /douche|toilette|\bwc\b|salle de bain|lavabo|baignoire/],
+];
+export function categoryOf(habit, list) {
+  const name = habit.name.toLowerCase();
+  const key = habit.category ?? (habit.recurring ? GUESSES.find(([, words]) => words.test(name))?.[0] : PERSONAL);
+  return list.some((x) => x.key === key) ? key : OTHER;
+}
+
+export function saveCategory(state, key, changes) {
+  const before = allCategories(state).get(key);
+  if (before?.id) return editCommon(state, 'categories', before.id, changes);
+  const order = before?.order ?? Math.max(...[...allCategories(state).values()].map((x) => x.order)) + 1;
+  put(state, 'categories', { name: '', emoji: '', order, gone: false, ...before, ...changes, id: newId(), key, shared: true, deleted: false });
+}
+export function moveCategory(state, key, step) {
+  const list = categories(state).filter((x) => x.key !== OTHER);
+  const i = list.findIndex((x) => x.key === key);
+  if (!list[i + step] || i < 0) return;
+  [list[i], list[i + step]] = [list[i + step], list[i]];
+  list.forEach((x, order) => { if (x.order !== order) saveCategory(state, x.key, { order }); });
+}
+
 // --- Repas : communs au couple, un par créneau (`day` + `slot`) ---
 // `cooks` : identifiants des comptes qui préparent ; 'local' = la personne qui l'a noté sans compte.
 // `out` : restaurant ou livraison.
@@ -388,10 +435,17 @@ export function shares(state, me, from, today) {
   return people.map((p) => ({ name: p.name, ...sums.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
 
-// Échange une de mes habitudes avec sa voisine de même catégorie : -1 vers le haut, 1 vers le bas.
+// Mes habitudes affichées dans le même groupe que celle-ci.
+export function neighbours(state, habit) {
+  const list = categories(state);
+  const key = categoryOf(habit, list);
+  return liveHabits(state).filter((x) => x.recurring === habit.recurring && categoryOf(x, list) === key);
+}
+
+// Échange une de mes habitudes avec sa voisine : -1 vers le haut, 1 vers le bas.
 export function moveHabit(state, id, step) {
   const list = liveHabits(state);
-  const group = list.filter((x) => x.recurring === state.habits[id].recurring);
+  const group = neighbours(state, state.habits[id]);
   const other = group[group.findIndex((x) => x.id === id) + step];
   if (!other) return;
   const [i, j] = [id, other.id].map((k) => list.findIndex((x) => x.id === k));
@@ -419,15 +473,15 @@ export function receive(state, sent, reply) {
   for (const item of KINDS.flatMap((kind) => Object.values(sent[kind]))) {
     if (next.dirty[item.id] === item.updatedAt) delete next.dirty[item.id]; // pas modifié depuis l'envoi
   }
-  // Les tâches et les repas d'un autre membre ne restent ici que le temps d'envoyer ma modification :
+  // Les éléments communs d'un autre membre ne restent ici que le temps d'envoyer ma modification :
   // ensuite, seule compte la version que le foyer partage.
-  for (const kind of ['todos', 'meals']) {
+  for (const kind of COMMON) {
     for (const t of Object.values(next[kind])) if (t.ownerId && !next.dirty[t.id]) delete next[kind][t.id];
   }
   next.cursor = reply.cursor;
   if (reply.shared) {
     const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
-    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes), todos: byId(reply.shared.todos), meals: byId(reply.shared.meals ?? []) });
+    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes), ...Object.fromEntries(COMMON.map((kind) => [kind, byId(reply.shared[kind] ?? [])])) });
   }
   return next;
 }
@@ -491,10 +545,10 @@ function normalizeShared(raw) {
   for (const h of Object.values(out.habits)) h.ownerId = String(raw.habits[h.id]?.ownerId ?? '');
   out.anecdotes = normalize({ anecdotes: raw.anecdotes }).anecdotes;
   for (const a of Object.values(out.anecdotes)) a.ownerId = String(raw.anecdotes[a.id]?.ownerId ?? '');
-  out.todos = normalize({ todos: raw.todos }).todos;
-  for (const t of Object.values(out.todos)) t.ownerId = String(raw.todos[t.id]?.ownerId ?? '');
-  out.meals = normalize({ meals: raw.meals }).meals;
-  for (const m of Object.values(out.meals)) m.ownerId = String(raw.meals[m.id]?.ownerId ?? '');
+  for (const kind of COMMON) {
+    out[kind] = normalize({ [kind]: raw[kind] })[kind];
+    for (const x of Object.values(out[kind])) x.ownerId = String(raw[kind][x.id]?.ownerId ?? '');
+  }
   out.votes = (raw.votes ?? []).map((v) => ({ anecdoteId: String(v.anecdoteId), userId: String(v.userId) }));
   out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
   return out;
@@ -509,7 +563,6 @@ export function normalize(raw) {
       id: h.id,
       name: String(h.name ?? '').slice(0, 60),
       emoji: String(h.emoji ?? '').slice(0, 16),
-      color: Number.isInteger(h.color) && h.color >= 0 && h.color < COLOR_COUNT ? h.color : 0,
       unit: String(h.unit ?? '').slice(0, 20),
       step: num(h.step) && h.step > 0 ? h.step : 1,
       goal: num(h.goal) && h.goal >= 0 ? h.goal : null,
@@ -519,6 +572,7 @@ export function normalize(raw) {
       createdDay: isDay(h.createdDay) ? h.createdDay : dayKey(),
       at: num(h.at) ? h.at : null, // heure de création, inconnue pour les plus anciennes
       recurring: !!h.recurring,
+      category: typeof h.category === 'string' ? h.category.slice(0, 64) : null, // null : rangée d'après son nom
       meals: typeof h.meals === 'boolean' ? h.meals : isMealName(h.name), // cochée par les repas
       effort: EFFORTS.includes(h.effort) ? h.effort : 1,
       archived: !!h.archived,
@@ -552,6 +606,14 @@ export function normalize(raw) {
       cooks: Array.isArray(m.cooks) ? m.cooks.filter((x) => typeof x === 'string').slice(0, 2).map((x) => x.slice(0, 64)) : [],
       shared: !!m.shared, deleted: !!m.deleted, updatedAt: m.updatedAt,
       ...(m.ownerId && { ownerId: String(m.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.categories ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.key !== 'string') continue;
+    out.categories[x.id] = {
+      id: x.id, key: x.key.slice(0, 64), name: String(x.name ?? '').slice(0, 30), emoji: String(x.emoji ?? '').slice(0, 16),
+      order: num(x.order) ? x.order : 0, gone: !!x.gone, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }
   for (const x of Object.values(raw?.reactions ?? {})) {

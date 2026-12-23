@@ -2,7 +2,7 @@
 // (Durable Object). Un compte appartient à un couple de deux personnes au plus ; rien ne
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
-import { KINDS, normalize } from '../docs/core.js';
+import { COMMON, KINDS, normalize } from '../docs/core.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
@@ -49,6 +49,10 @@ export class Store extends DurableObject {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS meals_rev ON meals (user_id, rev);
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS categories_rev ON categories (user_id, rev);
       CREATE INDEX IF NOT EXISTS todos_rev ON todos (user_id, rev);
       CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
       CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);
@@ -334,8 +338,8 @@ export class Store extends DurableObject {
         this.sql.exec('INSERT OR REPLACE INTO reactions VALUES (?, ?, ?, ?, ?, ?, ?)',
           x.id, user.id, rev, x.updatedAt, x.anecdoteId, x.vote && !x.deleted ? 1 : 0, JSON.stringify(x));
       }
-      // Tâches et repas : communs, l'autre peut les modifier tant qu'ils sont partagés, sans en devenir propriétaire.
-      for (const table of ['todos', 'meals']) {
+      // Éléments communs : l'autre peut les modifier tant qu'ils sont partagés, sans en devenir propriétaire.
+      for (const table of COMMON) {
         for (const { ownerId, ...t } of Object.values(incoming[table])) {
           let author = user.id;
           const [old] = this.rows(`SELECT user_id, updated, data FROM ${table} WHERE id = ?`, t.id);
@@ -348,7 +352,7 @@ export class Store extends DurableObject {
           }
           if (old && t.updatedAt <= old.updated) continue;
           this.sql.exec(`INSERT OR REPLACE INTO ${table} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at ?? Date.parse(t.day), JSON.stringify(t));
+            t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at ?? (t.day ? Date.parse(t.day) : 0), JSON.stringify(t));
         }
       }
       const mine = (table) => Object.fromEntries(
@@ -366,14 +370,14 @@ export class Store extends DurableObject {
     const members = this.members(user).map((m) => m.id);
     const max = (table, ids) => Math.max(0, ...ids.map((id) => this.rows(`SELECT MAX(rev) AS rev FROM ${table} WHERE user_id = ?`, id)[0].rev ?? 0));
     const all = [user.id, ...members];
-    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), max('todos', all), max('meals', all), max('reactions', members)].join('.');
+    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), ...COMMON.map((table) => max(table, all)), max('reactions', members)].join('.');
   }
   members(user) {
     return this.rows('SELECT id, name FROM users WHERE couple = ? AND id <> ? ORDER BY name', user.couple, user.id);
   }
 
   // Seule porte vers les données de l'autre : les habitudes partagées, en totaux par jour,
-  // les anecdotes, les tâches et les repas partagés, et les votes sur ce que `user` a le droit de lire.
+  // les anecdotes partagées, les éléments communs, et les votes sur ce que `user` a le droit de lire.
   sharedView(user, stamp) {
     const theirs = '(SELECT id FROM users WHERE couple = ? AND id <> ?)';
     const them = [user.couple, user.id];
@@ -388,7 +392,7 @@ export class Store extends DurableObject {
     const votes = this.rows(`SELECT DISTINCT r.anecdote_id AS anecdoteId, r.user_id AS userId
       FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
       WHERE r.vote = 1 AND r.user_id IN ${theirs} AND (a.user_id = ? OR (a.visible = 1 AND a.user_id IN ${theirs}))`, ...them, user.id, ...them);
-    return { stamp, members: this.members(user), habits, totals, anecdotes: latest('anecdotes'), todos: latest('todos'), meals: latest('meals'), votes };
+    return { stamp, members: this.members(user), habits, totals, anecdotes: latest('anecdotes'), votes, ...Object.fromEntries(COMMON.map((table) => [table, latest(table)])) };
   }
 }
 

@@ -50,8 +50,10 @@ Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **a
 (toucher une tuile déjà faite aussi, pour ne pas la compter deux fois).
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur
 « Réduire les animations »).
-Deux catégories : **Récurrent** (tâches de la maison…) et **Autres habitudes**, au choix dans le réglage de l'habitude,
-tout comme la fréquence : quotidienne, hebdomadaire, mensuelle ou trimestrielle (comptée dans l'anneau « 30 jours », mais sur 90 jours).
+Les habitudes sont rangées par **catégorie** : balayer sur les côtés ou toucher un nom pour en changer. Au départ, chacune est rangée
+d'après son nom ; la catégorie se change dans le réglage de l'habitude. **Roue > Gérer les catégories** permet d'en ajouter, renommer,
+déplacer ou supprimer, pour le couple. Deux types : tâche **récurrente** (tuile, points, compteur commun) ou **suivi personnel**.
+Quatre fréquences : quotidienne, hebdomadaire, mensuelle ou trimestrielle (comptée dans l'anneau « 30 jours », mais sur 90 jours).
 Toucher une habitude ouvre son historique et ses réglages (modifier, déplacer, supprimer ; archiver se trouve dans « Modifier »).
 Seule la personne qui a créé une habitude peut la modifier ou la supprimer.
 Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et la quantité.
@@ -62,7 +64,7 @@ Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et
    ou l'entre dans **J'ai reçu un code** si elle a déjà un compte. **Délier nos comptes** les sépare.
 2. Dans le réglage d'une habitude, cocher **Partager avec mon/ma partenaire**.
 
-Chacun fait ses propres saisies. Dans la catégorie **Récurrent**, le compteur d'une habitude partagée est commun :
+Chacun fait ses propres saisies. Pour une tâche **récurrente**, le compteur d'une habitude partagée est commun :
 dès que l'un l'a fait, c'est fait pour tout le foyer. Pour une habitude partagée, les membres voient les totaux par jour des autres.
 Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
 

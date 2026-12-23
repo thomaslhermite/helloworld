@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as c from '../docs/core.js';
 
 const habit = (o = {}) => ({
-  id: 'h', name: 'Test', emoji: '', color: 0, unit: '', step: 1, goal: 2, direction: 'min',
+  id: 'h', name: 'Test', emoji: '', unit: '', step: 1, goal: 2, direction: 'min',
   period: 'day', order: 0, createdDay: '2026-03-01', updatedAt: 1, ...o,
 });
 const T = (o) => new Map(Object.entries(o));
@@ -77,13 +77,13 @@ test('restauration : ramène ce qui a été supprimé', () => {
 
 test('normalisation : rejette les données invalides', () => {
   const n = c.normalize({
-    habits: { h: habit({ color: 99, step: -1, period: 'toString' }), x: null },
+    habits: { h: habit({ step: -1, period: 'toString' }), x: null },
     entries: {
       ok: { id: 'ok', habitId: 'h', day: '2026-03-02', value: 1, updatedAt: 1 },
       ko: { id: 'ko', habitId: 'h', day: '2026-02-31', value: 1, updatedAt: 1 },
     },
   });
-  assert.deepEqual([n.habits.h.color, n.habits.h.step, n.habits.h.period], [0, 1, 'day']);
+  assert.deepEqual([n.habits.h.step, n.habits.h.period], [1, 'day']);
   assert.deepEqual(Object.keys(n.entries), ['ok']);
   assert.deepEqual(c.normalize(null), c.emptyState());
 });
@@ -226,4 +226,27 @@ test('repas mangés : cochent « Préparer le repas » sans compter deux fois', 
   c.addEntry(s, 'r', d(-1), 1);
   assert.equal(mine().get(d(-1)), 2);
   assert.deepEqual(c.shares(s, 'Moi', d(-6), d(0)).map((p) => [p.name, p.count]), [['Elle', 1], ['Moi', 2]]);
+});
+
+test('catégories : rangement automatique, modification, suppression', () => {
+  const s = c.emptyState();
+  const names = () => c.categories(s).map((x) => x.name);
+  const of = (name, o) => c.categoryOf(habit({ name, recurring: true, ...o }), c.categories(s));
+  assert.deepEqual(names(), ['Cuisine', 'Lessive', 'Sols', 'Sanitaires', 'Perso', 'Autres']);
+  assert.deepEqual(['Plier le linge', 'Façades de la cuisine', 'Nettoyer le lave-vaisselle', 'Serpillière en haut', 'Laver les toilettes du bas', 'Sortir les poubelles'].map((n) => of(n)),
+    ['lessive', 'cuisine', 'cuisine', 'sols', 'sanitaires', 'autres']);
+  assert.deepEqual([of('Lecture', { recurring: false }), of('Plier le linge', { category: 'sols' }), of('x', { category: 'inconnue' })], ['perso', 'sols', 'autres']);
+
+  c.saveCategory(s, 'jardin', { name: 'Jardin', emoji: '🪴' });
+  c.saveCategory(s, 'sols', { name: 'Ménage' });
+  c.moveCategory(s, 'jardin', -1);
+  c.moveCategory(s, 'cuisine', -1); // déjà la première
+  c.moveCategory(s, 'jardin', 1); c.moveCategory(s, 'jardin', 1); // « Autres » reste la dernière
+  assert.deepEqual(names(), ['Cuisine', 'Lessive', 'Ménage', 'Sanitaires', 'Perso', 'Jardin', 'Autres']);
+  c.saveCategory(s, 'lessive', { gone: true });
+  assert.deepEqual([names().includes('Lessive'), of('Plier le linge')], [false, 'autres']);
+  assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).categories, s.categories);
+  // Deux téléphones changent la même : la plus récente compte, sans doublon.
+  s.shared.categories.z = { id: 'z', key: 'sols', name: 'Balai', emoji: '', order: 2, gone: false, updatedAt: Date.now() + 1000, ownerId: 'elle' };
+  assert.deepEqual(names().filter((n) => ['Sols', 'Ménage', 'Balai'].includes(n)), ['Balai']);
 });

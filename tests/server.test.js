@@ -42,7 +42,7 @@ function device(account) {
   };
   return d;
 }
-const habit = (id, o = {}) => ({ id, name: id, emoji: '', color: 0, unit: '', step: 1, goal: 2, direction: 'min', period: 'day', order: 0, createdDay: c.dayKey(), ...o });
+const habit = (id, o = {}) => ({ id, name: id, emoji: '', unit: '', step: 1, goal: 2, direction: 'min', period: 'day', order: 0, createdDay: c.dayKey(), ...o });
 const today = c.dayKey();
 const pass = 'un bon mot de passe';
 let lui, elle;
@@ -267,6 +267,19 @@ test('repas : communs au couple, invisibles pour les autres', async () => {
   c.removeMeal(b.state, hier);
   await b.sync(); await a.sync();
   assert.deepEqual([c.mealAt(a.state, hier), c.mealAt(b.state, hier)], [null, null]);
+});
+
+test('catégories : communes au couple', async () => {
+  const a = device(lui), b = device(elle);
+  await a.sync(); await b.sync();
+  c.saveCategory(a.state, 'jardin', { name: 'Jardin' });
+  await a.sync(); await b.sync();
+  c.saveCategory(b.state, 'jardin', { name: 'Potager' });
+  c.saveCategory(b.state, 'sols', { gone: true });
+  await b.sync(); await a.sync();
+  for (const d of [a, b]) assert.deepEqual(c.categories(d.state).map((x) => x.name), ['Cuisine', 'Lessive', 'Sanitaires', 'Perso', 'Potager', 'Autres']);
+  const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
+  assert.deepEqual((await post('sync', {}, as(laure))).shared.categories, []);
 });
 
 test('mot de passe : changement, code de secours', async () => {
