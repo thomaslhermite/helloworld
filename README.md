@@ -66,6 +66,12 @@ Chacun fait ses propres saisies. Dans la catégorie **Récurrent**, le compteur 
 dès que l'un l'a fait, c'est fait pour tout le foyer. Pour une habitude partagée, les membres voient les totaux par jour des autres.
 Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
 
+## Repas
+
+Onglet **Repas**, commun au couple : les 3 prochains repas (midi et soir) et ceux des 2 derniers jours, avec qui prépare.
+À 14 h et à 21 h, un repas prévu devient un repas mangé et coche la tâche **Préparer le repas** de qui l'a préparé.
+Noter le repas et toucher la tuile le même jour ne compte pas deux fois. Tout l'historique est conservé.
+
 ## Anecdotes
 
 Onglet **Anecdotes** : dicter ou écrire un moment, et choisir de le partager ou non (partagé par défaut).

@@ -273,3 +273,27 @@ a { color: var(--accent); }
 .page { max-width: 640px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.5; }
 .btn + .check { margin-top: 18px; }
 .tile .as-is { hyphens: manual; -webkit-hyphens: manual; }
+.meals { padding: 2px 14px; }
+.meal { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 9px 0; text-align: left; border-bottom: 1px solid var(--line); }
+.meal:last-child { border: 0; }
+.meal .when { flex: none; width: 92px; font-size: 15px; color: var(--muted); }
+.meal strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.meal .add { color: var(--accent); font-weight: 600; }
+.faces { display: flex; flex: none; }
+.faces .emoji { font-size: 22px; }
+.face.mini { width: 28px; height: 28px; font-size: 14px; }
+.face.mini + .face.mini { margin-left: -8px; }
+.face.second { background: var(--c5); }
+.face.unknown { background: none; border: 2px dashed var(--muted); color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips label { position: relative; }
+.chips input { position: absolute; inset: 0; min-height: 0; height: 100%; opacity: 0; }
+.chips span, .chips button { display: grid; place-items: center; min-height: 44px; padding: 0 13px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--line); font-size: 15px; font-weight: 600; }
+.chips input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.chips input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+.chips + .pair { margin-top: 10px; }
+.pair[hidden] { display: none; }
+.dishes { margin: -4px 0 16px; }
+.dishes p { margin: 0 0 6px; }
+#tabs .home { flex-basis: 54px; }
+#tabs button { min-width: 0; padding: 0 2px; }

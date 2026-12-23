@@ -49,7 +49,7 @@ function writeJson(key, value) {
 }
 
 let session = readJson(SESSION);
-const load = (userId) => c.normalize(readJson(dataKey(userId)));
+const load = (userId) => Object.assign(c.normalize(readJson(dataKey(userId))), { me: userId ?? null });
 let state = load(session?.userId);
 let tab = 'home';
 let viewedDay = null; // null = aujourd'hui, même après minuit
@@ -143,7 +143,7 @@ const icon = (habit) => h('span', { class: 'emoji', 'aria-hidden': 'true' }, hab
 
 // --- Écrans ---
 
-const TABS = { home: 'Accueil', habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire' };
+const TABS = { home: 'Accueil', habits: 'Habitudes', meals: 'Repas', anecdotes: 'Anecdotes', todos: 'À faire' };
 
 // Redessiner sous un doigt posé ferait perdre le toucher : on attend qu'il soit levé.
 let pressing = false;
@@ -166,7 +166,7 @@ function render() {
     class: id === 'home' && 'home', 'aria-label': id === 'home' && label,
     onclick: () => goTo(id),
   }, id === 'home' ? drawing('home') : label)));
-  main.replaceChildren(settingsButton(), ...{ home: homeScreen, habits: habitsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
+  main.replaceChildren(settingsButton(), ...{ home: homeScreen, habits: habitsScreen, meals: mealsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
   if (focused && !sheet.open) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -605,6 +605,7 @@ function editHabit(habit, preset) {
       }),
       name, emoji: f.emoji.trim(), color: Number(f.color), unit: f.unit.trim(), step, goal, direction: f.direction, period: f.period,
       recurring: f.category === 'recurring', effort: Number(f.effort),
+      ...(!habit && { meals: c.normalize({ habits: [{ id: 'x', updatedAt: 0, name }] }).habits.x.meals }),
       shared: session ? f.shared === 'on' : !!habit?.shared,
     });
     save();
@@ -727,9 +728,10 @@ function openHabit(id, day) {
     log.length
       ? h('div', null, ...log.slice(0, 50).map((e) => h('div', { class: 'row log' },
         h('span', { class: 'grow' }, others.length ? h('strong', null, e.mine ? 'Vous' : e.author) : null,
+          e.mine && !e.id && h('span', { class: 'sub' }, 'Noté dans Repas'),
           h('span', { class: others.length ? 'sub' : '' }, relativeDay(e.day))),
         h('strong', null, amount(habit, e.value)),
-        e.mine ? h('button', { class: 'icon', 'aria-label': `Supprimer ${amount(habit, e.value)}, ${relativeDay(e.day)}`, onclick: () => { c.removeEntry(state, e.id); refresh(); } }, '×') : h('span', { class: 'icon' }))),
+        e.id ? h('button', { class: 'icon', 'aria-label': `Supprimer ${amount(habit, e.value)}, ${relativeDay(e.day)}`, onclick: () => { c.removeEntry(state, e.id); refresh(); } }, '×') : h('span', { class: 'icon' }))),
         log.length > 50 && h('p', { class: 'muted' }, 'Seules les 50 dernières lignes sont affichées.'))
       : h('p', { class: 'muted' }, 'Aucune saisie pour le moment.'));
 }
@@ -1010,6 +1012,108 @@ function swipe(card, go) {
   card.addEventListener('pointercancel', end); // l'iPhone a pris le geste pour un défilement
 }
 
+// --- Repas ---
+
+function slotName({ day, slot }) {
+  const n = c.daysBetween(c.dayKey(), day);
+  if (n === 0) return slot === 'midi' ? 'Ce midi' : 'Ce soir';
+  const name = n === 1 ? 'Demain' : n === -1 ? 'Hier' : Math.abs(n) < 7 ? dateText(day, { weekday: 'short' }) : short(day);
+  return `${name[0].toUpperCase()}${name.slice(1)} ${slot}`;
+}
+// Même ordre et mêmes couleurs que le curseur de l'accueil.
+const couple = () => [{ id: 'me', name: session?.name ?? 'Moi' }, ...state.shared.members].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+
+function mealFaces(meal) {
+  if (!meal) return null;
+  const people = couple();
+  const cooks = people.map((p, i) => ({ ...p, i })).filter((p) => meal.who.includes(p.id));
+  const label = meal.out ? 'Restaurant ou livraison' : cooks.length ? `Préparé par ${cooks.map((p) => p.name).join(' et ')}` : 'On ne sait pas encore qui prépare';
+  return h('span', { class: 'faces', role: 'img', 'aria-label': label },
+    ...(meal.out ? [h('span', { class: 'emoji' }, '🛵')]
+      : cooks.length ? cooks.map((p) => h('span', { class: `face mini${p.i ? ' second' : ''}` }, [...p.name][0].toUpperCase()))
+        : [h('span', { class: 'face mini unknown' }, '?')]));
+}
+
+function mealsScreen() {
+  const meals = c.mealsBySlot(state);
+  const line = (at, empty) => {
+    const meal = meals.get(`${at.day} ${Object.keys(c.SLOTS).indexOf(at.slot)}`);
+    return h('button', { class: 'meal', 'data-key': `meal-${at.day}-${at.slot}`, onclick: () => editMeal(at, meal) },
+      h('span', { class: 'when' }, slotName(at)), h('strong', { class: meal ? '' : 'add' }, meal?.text ?? `+ ${empty}`), mealFaces(meal));
+  };
+  const next = c.slots(3);
+  const linked = [...c.liveHabits(state), ...c.sharedHabits(state)].some((x) => x.meals);
+  return [
+    h('h1', null, 'Repas'),
+    h('h2', null, 'À venir'),
+    h('div', { class: 'card meals' }, ...next.map((at) => line(at, 'Prévoir un repas'))),
+    h('h2', null, 'Ces 2 derniers jours'),
+    h('div', { class: 'card meals' }, ...c.slots(4, true).map((at) => line(at, 'Noter ce repas'))),
+    h('button', { class: 'btn primary', onclick: () => editMeal(next.find((at) => !c.mealAt(state, at)) ?? next[0]) }, 'Ajouter un repas'),
+    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 14 h ou à 21 h, et coche « Préparer le repas » pour qui l’a préparé.')
+      : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Pour que les repas comptent dans les points, ajoutez la tâche « Préparer le repas ». Elle se cochera toute seule.'),
+        h('button', { class: 'btn', onclick: () => editHabit(null, IDEAS.find((x) => x.name === c.MEAL_HABIT)) }, 'Ajouter la tâche')),
+  ];
+}
+
+const chips = (name, options, value) => h('div', { class: 'chips' }, ...options.map(([v, label]) => h('label', null,
+  h('input', { type: 'radio', name, value: v, checked: v === value }), h('span', null, label))));
+
+function editMeal(at, meal) {
+  const people = couple();
+  const keyOf = (x) => `${x.day} ${x.slot}`;
+  const options = [...new Map([at, ...c.slots(3)].map((x) => [keyOf(x), x])).values()].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
+  const other = h('div', { class: 'pair', hidden: true },
+    h('input', { type: 'date', name: 'day', value: at.day, 'aria-label': 'Jour' }),
+    h('select', { name: 'slot', 'aria-label': 'Repas' }, h('option', { value: 'midi' }, 'Midi'), h('option', { value: 'soir', selected: at.slot === 'soir' }, 'Soir')));
+  const text = h('input', { name: 'text', maxlength: 120, autocomplete: 'off', value: meal?.text });
+  const error = h('p', { class: 'error', role: 'alert' });
+  const replaces = h('p', { class: 'muted', role: 'status' });
+  const chosen = (form) => {
+    const f = new FormData(form);
+    const [day, slot] = f.get('when') === 'other' ? [f.get('day'), f.get('slot')] : f.get('when').split(' ');
+    return { day, slot };
+  };
+  const cook = !meal ? '' : meal.out ? 'out' : meal.who.filter(Boolean).length > 1 ? 'all' : meal.who.find((id) => people.some((p) => p.id === id)) ?? '';
+  const names = c.dishes(state);
+  openSheet(meal ? 'Modifier le repas' : 'Ajouter un repas',
+    h('form', {
+      novalidate: true,
+      onchange: (e) => {
+        const form = e.currentTarget;
+        other.hidden = new FormData(form).get('when') !== 'other';
+        const there = c.mealAt(state, chosen(form));
+        replaces.textContent = there && there.id !== meal?.id ? `Remplacera « ${there.text} ».` : '';
+      },
+      onsubmit: (e) => {
+        e.preventDefault();
+        const { day, slot } = chosen(e.target);
+        const value = text.value.trim();
+        const who = new FormData(e.target).get('who');
+        if (!day) return void (error.textContent = 'Choisissez un jour.');
+        if (!value) return void (error.textContent = 'Écrivez ce que vous mangez.');
+        c.setMeal(state, { day, slot, text: value, out: who === 'out', who: who === 'all' ? people.map((p) => p.id) : !who || who === 'out' ? [] : [who] }, meal);
+        save();
+        sheet.close();
+        toast('Repas enregistré');
+      },
+    },
+      h('fieldset', null, h('legend', null, 'Quand'), chips('when', [...options.map((x) => [keyOf(x), slotName(x)]), ['other', 'Autre…']], keyOf(at)), other, replaces),
+      field('Quoi', text),
+      names.length ? h('div', { class: 'dishes' }, h('p', { class: 'muted' }, 'Déjà notés :'),
+        h('div', { class: 'chips' }, ...names.map((n) => h('button', { type: 'button', onclick: () => { text.value = n; } }, n)))) : '',
+      h('fieldset', null, h('legend', null, 'Qui prépare'),
+        chips('who', [...people.map((p) => [p.id, p.name]), ...(people.length > 1 ? [['all', 'Ensemble']] : []), ['out', 'Resto, livraison']], cook)),
+      error,
+      h('button', { class: 'btn primary' }, 'Enregistrer')),
+    meal ? h('button', { class: 'btn danger', style: { marginTop: '10px' }, onclick: () => {
+      c.removeMeal(state, meal);
+      save();
+      sheet.close();
+      toast('Repas supprimé', () => { c.setMeal(state, meal); save(); });
+    } }, 'Supprimer') : '');
+}
+
 // --- Compte ---
 
 // Feuille avec un formulaire : `send` reçoit les valeurs ; son erreur s'affiche au-dessus du bouton.
@@ -1129,7 +1233,7 @@ async function unlink() {
 
 function deleteAccountSheet() {
   formSheet('Supprimer mon compte', [
-    h('p', null, 'Votre compte, vos habitudes, vos anecdotes et vos tâches seront effacés, y compris celles que vous partagez. C’est définitif.'),
+    h('p', null, 'Votre compte, vos habitudes, vos repas, vos anecdotes et vos tâches seront effacés, y compris celles que vous partagez. C’est définitif.'),
     h('p', { class: 'muted' }, 'Pour en garder une copie, touchez d’abord « Exporter » dans les réglages.'),
     passwordField(),
   ], 'Supprimer définitivement', async (body) => {
@@ -1261,7 +1365,13 @@ document.addEventListener('visibilitychange', () => {
   syncNow();
 });
 addEventListener('online', syncNow);
-setInterval(() => { if (!document.hidden) syncNow(); }, 60000); // saisies des autres membres
+let lastSlot = '';
+setInterval(() => {
+  if (document.hidden) return;
+  syncNow();
+  const { day, slot } = c.slots(1)[0]; // l'heure d'un repas vient de passer : les listes et les points changent
+  if (lastSlot !== day + slot && !sheet.open) { lastSlot = day + slot; render(); }
+}, 60000); // saisies des autres membres
 
 if (invitation) tab = 'account';
 render();

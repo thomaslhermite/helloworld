@@ -2,16 +2,16 @@
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
 export const COLOR_COUNT = 8;
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
 const SCHEMA = 7;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
-// `shared` : ce que le foyer partage, en lecture seule.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, dirty: {}, cursor: 0, shared: emptyShared() });
+// `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
+export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -62,7 +62,7 @@ export function dayTotals(state, habitId) {
   for (const e of Object.values(state.entries)) {
     if (!e.deleted && e.habitId === habitId) totals.set(e.day, (totals.get(e.day) ?? 0) + e.value);
   }
-  return totals;
+  return withMeals(state, findHabit(state, habitId), totals, 'me');
 }
 
 export function sumRange(totals, from, to) {
@@ -235,12 +235,14 @@ export const addTodo = (state, text, shared, urgent = false) =>
 
 const newest = (a, b) => (!a || (b && b.updatedAt > a.updatedAt) ? b : a);
 
-export function editTodo(state, id, changes) {
-  const base = newest(state.todos[id], state.shared.todos[id]);
+// Modifie un élément commun (tâche ou repas), même créé par l'autre.
+function editCommon(state, kind, id, changes) {
+  const base = newest(state[kind][id], state.shared[kind][id]);
   if (!base) return;
-  state.todos[id] = base;
-  put(state, 'todos', { id, ...changes });
+  state[kind][id] = base;
+  put(state, kind, { id, ...changes });
 }
+export const editTodo = (state, id, changes) => editCommon(state, 'todos', id, changes);
 
 // Supprime la tâche et renvoie de quoi annuler, même si la suppression est déjà partie au serveur.
 export function removeTodo(state, id) {
@@ -261,6 +263,85 @@ export function visibleTodos(state) {
     .filter((t) => !t.deleted)
     .map((t) => ({ ...t, mine: !t.ownerId, author: names.get(t.ownerId) ?? 'Votre partenaire' }))
     .sort((a, b) => b.urgent - a.urgent || b.at - a.at || (a.id < b.id ? -1 : 1));
+}
+
+// --- Repas : communs au couple, un par créneau (`day` + `slot`) ---
+// `cooks` : identifiants des comptes qui préparent ; 'local' = la personne qui l'a noté sans compte.
+// `out` : restaurant ou livraison.
+
+export const SLOTS = { midi: 14, soir: 21 }; // heure à laquelle un repas prévu devient un repas mangé
+const SLOT_NAMES = Object.keys(SLOTS);
+const slotKey = ({ day, slot }) => `${day} ${SLOT_NAMES.indexOf(slot)}`;
+export const isPast = ({ day, slot }, now = new Date()) =>
+  day < dayKey(now) || (day === dayKey(now) && now.getHours() >= SLOTS[slot]);
+
+// Les `count` créneaux à venir, ou les derniers passés (le plus récent d'abord).
+export function slots(count, past = false, now = new Date()) {
+  const out = [];
+  for (let day = dayKey(now); out.length < count; day = addDays(day, past ? -1 : 1)) {
+    const list = SLOT_NAMES.map((slot) => ({ day, slot })).filter((x) => isPast(x, now) === past);
+    out.push(...(past ? list.reverse() : list));
+  }
+  return out.slice(0, count);
+}
+
+const liveMeals = (state) => [...new Set([...Object.keys(state.meals), ...Object.keys(state.shared.meals)])]
+  .map((id) => newest(state.meals[id], state.shared.meals[id])).filter((m) => !m.deleted);
+
+// Créneau -> repas. Deux téléphones hors ligne ont pu remplir le même : le plus récent compte.
+// `who` : 'me', ou l'identifiant de l'autre ; null si la personne n'est plus dans le couple.
+export function mealsBySlot(state) {
+  const out = new Map();
+  for (const m of liveMeals(state)) {
+    const key = slotKey(m);
+    if (!(out.get(key)?.updatedAt >= m.updatedAt)) out.set(key, m);
+  }
+  const known = new Set(state.shared.members.map((m) => m.id));
+  const person = (m, id) => {
+    const real = id === 'local' ? m.ownerId ?? 'me' : id;
+    return real === 'me' || real === state.me ? 'me' : known.has(real) ? real : null;
+  };
+  for (const [key, m] of out) out.set(key, { ...m, who: [...new Set(m.cooks.map((id) => person(m, id)))] });
+  return out;
+}
+export const mealAt = (state, at) => mealsBySlot(state).get(slotKey(at)) ?? null;
+
+// Remplit un créneau ; `from` : le repas modifié, qui a pu changer de créneau.
+export function setMeal(state, { day, slot, text, who, out }, from) {
+  const cooks = who.map((id) => (id === 'me' ? state.me ?? 'local' : id));
+  const changes = { day, slot, text, cooks, out, shared: true, deleted: false };
+  const target = from ?? mealAt(state, { day, slot });
+  if (target) editCommon(state, 'meals', target.id, changes);
+  else put(state, 'meals', { id: newId(), ...changes });
+  const kept = mealAt(state, { day, slot })?.id;
+  for (const m of liveMeals(state)) if (m.id !== kept && slotKey(m) === slotKey(changes)) editCommon(state, 'meals', m.id, { deleted: true, text: '' });
+}
+export function removeMeal(state, at) {
+  for (const m of liveMeals(state)) if (slotKey(m) === slotKey(at)) editCommon(state, 'meals', m.id, { deleted: true, text: '' });
+}
+
+// Les plats les plus fréquents, puis les plus récents, pour ne pas les retaper.
+export function dishes(state, count = 6) {
+  const seen = new Map();
+  for (const m of [...mealsBySlot(state).values()].sort((a, b) => (slotKey(a) < slotKey(b) ? 1 : -1))) {
+    const key = m.text.toLowerCase();
+    seen.set(key, { text: seen.get(key)?.text ?? m.text, times: (seen.get(key)?.times ?? 0) + 1 });
+  }
+  return [...seen.values()].sort((a, b) => b.times - a.times).slice(0, count).map((x) => x.text);
+}
+
+// Les repas mangés cochent l'habitude « Préparer le repas » de qui les a préparés. C'est calculé, pas
+// enregistré ; et si la personne l'a aussi notée à la main ce jour-là, seul le plus grand des deux compte.
+export const MEAL_HABIT = 'Préparer le repas';
+const isMealName = (name) => String(name).trim().toLowerCase() === MEAL_HABIT.toLowerCase();
+function withMeals(state, habit, totals, person) {
+  if (!habit?.meals) return totals;
+  const times = new Map();
+  for (const m of mealsBySlot(state).values()) {
+    if (m.who.includes(person) && isPast(m)) times.set(m.day, (times.get(m.day) ?? 0) + 1);
+  }
+  for (const [day, n] of times) totals.set(day, Math.max(totals.get(day) ?? 0, round(n * habit.step)));
+  return totals;
 }
 
 // --- Accueil ---
@@ -337,13 +418,15 @@ export function receive(state, sent, reply) {
   for (const item of KINDS.flatMap((kind) => Object.values(sent[kind]))) {
     if (next.dirty[item.id] === item.updatedAt) delete next.dirty[item.id]; // pas modifié depuis l'envoi
   }
-  // Les tâches d'un autre membre ne restent ici que le temps d'envoyer ma modification :
+  // Les tâches et les repas d'un autre membre ne restent ici que le temps d'envoyer ma modification :
   // ensuite, seule compte la version que le foyer partage.
-  for (const t of Object.values(next.todos)) if (t.ownerId && !next.dirty[t.id]) delete next.todos[t.id];
+  for (const kind of ['todos', 'meals']) {
+    for (const t of Object.values(next[kind])) if (t.ownerId && !next.dirty[t.id]) delete next[kind][t.id];
+  }
   next.cursor = reply.cursor;
   if (reply.shared) {
     const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
-    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes), todos: byId(reply.shared.todos) });
+    next.shared = normalizeShared({ ...reply.shared, habits: byId(reply.shared.habits), anecdotes: byId(reply.shared.anecdotes), todos: byId(reply.shared.todos), meals: byId(reply.shared.meals ?? []) });
   }
   return next;
 }
@@ -363,13 +446,19 @@ export function memberTotals(state, habit) {
   if (!habit.ownerId && !habit.shared) return [];
   return state.shared.members.map((m) => ({
     ...m,
-    totals: new Map(state.shared.totals.filter((t) => t.habitId === habit.id && t.userId === m.id).map((t) => [t.day, t.total])),
+    totals: withMeals(state, habit,
+      new Map(state.shared.totals.filter((t) => t.habitId === habit.id && t.userId === m.id).map((t) => [t.day, t.total])), m.id),
   }));
 }
 
 // Qui a fait quoi, le jour le plus récent d'abord : mes saisies une par une, et le total du jour de chaque autre membre.
 export function habitLog(state, habit) {
   const mine = habitEntries(state, habit.id).map(({ id, day, value }) => ({ id, day, value, mine: true }));
+  // Ce que les repas ajoutent à mes saisies : sans `id`, car cela se corrige dans l'onglet Repas.
+  for (const [day, total] of habit.meals ? dayTotals(state, habit.id) : []) {
+    const rest = round(total - mine.reduce((sum, e) => sum + (e.id && e.day === day ? e.value : 0), 0));
+    if (rest > 0) mine.push({ day, value: rest, mine: true });
+  }
   const theirs = memberTotals(state, habit).flatMap((m) =>
     [...m.totals].filter(([, value]) => value > 0).map(([day, value]) => ({ day, value, mine: false, author: m.name })));
   return [...mine, ...theirs].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
@@ -403,6 +492,8 @@ function normalizeShared(raw) {
   for (const a of Object.values(out.anecdotes)) a.ownerId = String(raw.anecdotes[a.id]?.ownerId ?? '');
   out.todos = normalize({ todos: raw.todos }).todos;
   for (const t of Object.values(out.todos)) t.ownerId = String(raw.todos[t.id]?.ownerId ?? '');
+  out.meals = normalize({ meals: raw.meals }).meals;
+  for (const m of Object.values(out.meals)) m.ownerId = String(raw.meals[m.id]?.ownerId ?? '');
   out.votes = (raw.votes ?? []).map((v) => ({ anecdoteId: String(v.anecdoteId), userId: String(v.userId) }));
   out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
   return out;
@@ -427,6 +518,7 @@ export function normalize(raw) {
       createdDay: isDay(h.createdDay) ? h.createdDay : dayKey(),
       at: num(h.at) ? h.at : null, // heure de création, inconnue pour les plus anciennes
       recurring: !!h.recurring,
+      meals: typeof h.meals === 'boolean' ? h.meals : isMealName(h.name), // cochée par les repas
       effort: EFFORTS.includes(h.effort) ? h.effort : 1,
       archived: !!h.archived,
       shared: !!h.shared,
@@ -451,6 +543,15 @@ export function normalize(raw) {
         ...(kind === 'todos' && a.ownerId && { ownerId: String(a.ownerId) }), // tâche d'un autre membre
       };
     }
+  }
+  for (const m of Object.values(raw?.meals ?? {})) {
+    if (!m || typeof m.id !== 'string' || !num(m.updatedAt) || !isDay(m.day) || !Object.hasOwn(SLOTS, m.slot)) continue;
+    out.meals[m.id] = {
+      id: m.id, day: m.day, slot: m.slot, text: String(m.text ?? '').slice(0, 120), out: !!m.out,
+      cooks: Array.isArray(m.cooks) ? m.cooks.filter((x) => typeof x === 'string').slice(0, 2).map((x) => x.slice(0, 64)) : [],
+      shared: !!m.shared, deleted: !!m.deleted, updatedAt: m.updatedAt,
+      ...(m.ownerId && { ownerId: String(m.ownerId) }),
+    };
   }
   for (const x of Object.values(raw?.reactions ?? {})) {
     if (!x || typeof x.id !== 'string' || !num(x.updatedAt)) continue;

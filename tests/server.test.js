@@ -250,6 +250,25 @@ test('délier puis relier deux comptes', async () => {
   assert.deepEqual(c.visibleTodos(s.state).map((t) => t.text), ['pour nous deux']);
 });
 
+test('repas : communs au couple, invisibles pour les autres', async () => {
+  const a = device(lui), b = device(elle);
+  a.state.me = lui.userId; b.state.me = elle.userId;
+  await a.sync(); await b.sync();
+  const hier = { day: c.addDays(today, -1), slot: 'soir' };
+  c.setMeal(a.state, { ...hier, text: 'Gratin', who: [elle.userId], out: false });
+  await a.sync(); await b.sync();
+  assert.deepEqual([c.mealAt(b.state, hier).text, c.mealAt(b.state, hier).who], ['Gratin', ['me']]);
+  c.setMeal(b.state, { ...hier, text: 'Gratin de courgettes', who: ['me', lui.userId], out: false });
+  await b.sync(); await a.sync();
+  assert.deepEqual([c.mealAt(a.state, hier).text, c.mealAt(a.state, hier).who], ['Gratin de courgettes', [elle.userId, 'me']]);
+  assert.equal(a.state.meals[c.mealAt(a.state, hier).id].ownerId, undefined, 'même propriétaire');
+  const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
+  assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('Gratin'));
+  c.removeMeal(b.state, hier);
+  await b.sync(); await a.sync();
+  assert.deepEqual([c.mealAt(a.state, hier), c.mealAt(b.state, hier)], [null, null]);
+});
+
 test('mot de passe : changement, code de secours', async () => {
   const seb = await post('login', { email: 'seb@exemple.fr', password: pass });
   const autre = await post('login', { email: 'seb@exemple.fr', password: pass });

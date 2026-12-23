@@ -45,6 +45,10 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS todos (
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS meals (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS meals_rev ON meals (user_id, rev);
       CREATE INDEX IF NOT EXISTS todos_rev ON todos (user_id, rev);
       CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
       CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);
@@ -330,20 +334,22 @@ export class Store extends DurableObject {
         this.sql.exec('INSERT OR REPLACE INTO reactions VALUES (?, ?, ?, ?, ?, ?, ?)',
           x.id, user.id, rev, x.updatedAt, x.anecdoteId, x.vote && !x.deleted ? 1 : 0, JSON.stringify(x));
       }
-      for (const { ownerId, ...t } of Object.values(incoming.todos)) {
-        let author = user.id;
-        const [old] = this.rows('SELECT user_id, updated, data FROM todos WHERE id = ?', t.id);
-        if (ownerId ? !old : old && old.user_id !== user.id) { if (old) rejected.push(t.id); continue; }
-        if (old && !couple.has(old.user_id)) continue; // autre couple, ou comptes déliés
-        if (old && old.user_id !== user.id) {
-          // Tâche de l'autre : modifiable tant qu'il la partage, sans changer de propriétaire.
-          if (!JSON.parse(old.data).shared) continue;
-          author = old.user_id;
-          t.shared = true;
+      // Tâches et repas : communs, l'autre peut les modifier tant qu'ils sont partagés, sans en devenir propriétaire.
+      for (const table of ['todos', 'meals']) {
+        for (const { ownerId, ...t } of Object.values(incoming[table])) {
+          let author = user.id;
+          const [old] = this.rows(`SELECT user_id, updated, data FROM ${table} WHERE id = ?`, t.id);
+          if (ownerId ? !old : old && old.user_id !== user.id) { if (old) rejected.push(t.id); continue; }
+          if (old && old.user_id !== user.id) {
+            if (!couple.has(old.user_id)) continue; // autre couple, ou comptes déliés
+            if (!JSON.parse(old.data).shared) continue;
+            author = old.user_id;
+            t.shared = true;
+          }
+          if (old && t.updatedAt <= old.updated) continue;
+          this.sql.exec(`INSERT OR REPLACE INTO ${table} VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at ?? Date.parse(t.day), JSON.stringify(t));
         }
-        if (old && t.updatedAt <= old.updated) continue;
-        this.sql.exec('INSERT OR REPLACE INTO todos VALUES (?, ?, ?, ?, ?, ?, ?)',
-          t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at, JSON.stringify(t));
       }
       const mine = (table) => Object.fromEntries(
         this.rows(`SELECT id, data FROM ${table} WHERE user_id = ? AND rev > ?`, user.id, cursor).map((r) => [r.id, JSON.parse(r.data)]));
@@ -360,14 +366,14 @@ export class Store extends DurableObject {
     const members = this.members(user).map((m) => m.id);
     const max = (table, ids) => Math.max(0, ...ids.map((id) => this.rows(`SELECT MAX(rev) AS rev FROM ${table} WHERE user_id = ?`, id)[0].rev ?? 0));
     const all = [user.id, ...members];
-    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), max('todos', all), max('reactions', members)].join('.');
+    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), max('todos', all), max('meals', all), max('reactions', members)].join('.');
   }
   members(user) {
     return this.rows('SELECT id, name FROM users WHERE couple = ? AND id <> ? ORDER BY name', user.couple, user.id);
   }
 
   // Seule porte vers les données de l'autre : les habitudes partagées, en totaux par jour,
-  // les anecdotes et les tâches partagées, et les votes sur ce que `user` a le droit de lire.
+  // les anecdotes, les tâches et les repas partagés, et les votes sur ce que `user` a le droit de lire.
   sharedView(user, stamp) {
     const theirs = '(SELECT id FROM users WHERE couple = ? AND id <> ?)';
     const them = [user.couple, user.id];
@@ -382,7 +388,7 @@ export class Store extends DurableObject {
     const votes = this.rows(`SELECT DISTINCT r.anecdote_id AS anecdoteId, r.user_id AS userId
       FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
       WHERE r.vote = 1 AND r.user_id IN ${theirs} AND (a.user_id = ? OR (a.visible = 1 AND a.user_id IN ${theirs}))`, ...them, user.id, ...them);
-    return { stamp, members: this.members(user), habits, totals, anecdotes: latest('anecdotes'), todos: latest('todos'), votes };
+    return { stamp, members: this.members(user), habits, totals, anecdotes: latest('anecdotes'), todos: latest('todos'), meals: latest('meals'), votes };
   }
 }
 
