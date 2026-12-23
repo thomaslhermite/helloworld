@@ -191,17 +191,20 @@ function homeScreen() {
   const today = c.dayKey();
   const urgent = c.visibleTodos(state).filter((t) => t.urgent);
   const events = c.eventsOn(state, today).filter((x) => !urgent.some((t) => t.id === x.id)); // déjà au-dessus
+  const toDo = c.habitsToDo(state, today, totalsOf);
   const time = (at) => new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
-    ...(urgent.length ? [h('h2', null, 'Urgent'), ...urgent.map((t) => todoCard(t, { tag: false })), h('h2', null, 'Nouveautés du jour')] : []),
+    ...(urgent.length ? [h('h2', null, 'Urgent'), ...urgent.map((t) => todoCard(t, { tag: false }))] : []),
+    ...(toDo.length ? [h('h2', null, 'Habitudes à faire'), ...toDo.map((x) => habitCard(x, today))] : []),
+    ...(urgent.length || toDo.length ? [h('h2', null, 'Nouveautés du jour')] : []),
     ...events.map((x) => h('button', { class: 'card event', 'data-key': `event-${x.id}`, onclick: () => goTo(x.kind) },
       h('span', { class: 'row' },
         h('span', { class: 'sub grow' }, h('strong', null, x.mine ? 'Vous' : x.author), ` ${x.mine ? 'avez' : 'a'} ${EVENTS[x.kind]}`),
         x.at ? h('span', { class: 'sub' }, time(x.at)) : null),
       h('span', { class: 'excerpt' }, x.text))),
-    !events.length && h('p', { class: 'card empty muted' }, urgent.length ? 'Rien d’autre aujourd’hui.' : 'Rien de nouveau aujourd’hui. Les habitudes, anecdotes et tâches ajoutées dans la journée apparaîtront ici, avec le nom de la personne.'),
+    !events.length && h('p', { class: 'card empty muted' }, urgent.length || toDo.length ? 'Rien de nouveau aujourd’hui.' : 'Rien de nouveau aujourd’hui. Les habitudes, anecdotes et tâches ajoutées dans la journée apparaîtront ici, avec le nom de la personne.'),
   ].filter(Boolean);
 }
 
@@ -260,8 +263,11 @@ function statusBadge(habit, totals, day) {
   return h('span', { class: `status ${color}` }, label);
 }
 
+// Hors connexion à un compte, seules mes saisies comptent.
+const totalsOf = (st, habit) => (session ? c.countedTotals(st, habit) : c.dayTotals(st, habit.id));
+
 function habitCard(habit, day) {
-  const totals = session ? c.countedTotals(state, habit) : c.dayTotals(state, habit.id);
+  const totals = totalsOf(state, habit);
   const total = c.periodTotal(habit, totals, day);
   const dayEntries = c.habitEntries(state, habit.id).filter((e) => e.day === day);
   const ratio = habit.goal ? Math.min(1, total / habit.goal) : 0;
@@ -280,7 +286,12 @@ function habitCard(habit, day) {
       }, '−'),
       h('button', {
         class: 'round plus', 'aria-label': `Ajouter ${amount(habit, habit.step)} : ${habit.name}`, 'data-key': `plus-${habit.id}`,
-        onclick: () => { c.addEntry(state, habit.id, day, habit.step); save(); },
+        onclick: () => {
+          const { id } = c.addEntry(state, habit.id, day, habit.step);
+          save();
+          // Sur l'accueil, la carte disparaît une fois l'objectif atteint : proposer d'annuler.
+          if (tab === 'home') toast(`${habit.name} : noté`, () => { c.removeEntry(state, id); save(); });
+        },
       }, '+')),
     habit.goal ? h('div', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${ratio * 100}%` } })) : null,
     sharedLine(habit, day));

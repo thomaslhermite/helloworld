@@ -274,6 +274,16 @@ export function eventsOn(state, day) {
   return [...habits, ...notes].filter((x) => x.day === day).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
+// Les habitudes dont l'objectif reste à atteindre, les manquées d'abord, puis de la plus courte période à la plus longue.
+export function habitsToDo(state, today, totalsOf = countedTotals) {
+  const rank = { day: 0, week: 1, month: 2 };
+  return [...liveHabits(state), ...sharedHabits(state)]
+    .map((habit) => ({ habit, status: status(habit, totalsOf(state, habit), today, today) }))
+    .filter((x) => x.status === 'late' || x.status === 'todo')
+    .sort((a, b) => (b.status === 'late') - (a.status === 'late') || rank[a.habit.period] - rank[b.habit.period])
+    .map((x) => x.habit);
+}
+
 // Échange une de mes habitudes avec sa voisine de même catégorie : -1 vers le haut, 1 vers le bas.
 export function moveHabit(state, id, step) {
   const list = liveHabits(state);
