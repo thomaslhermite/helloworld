@@ -25,6 +25,11 @@ son jeton), `npm run deploy:embed` met à jour le même service avec les fichier
 
 Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ouvrir l'app depuis l'icône.
 
+## Habitudes
+
+L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle habitude** en bas de liste pour en créer une.
+Toucher une habitude ouvre son historique et ses réglages (modifier, archiver, déplacer).
+
 ## Partager des habitudes
 
 1. **Compte > Inviter quelqu'un** : la personne crée son compte avec le code (une seule utilisation, 7 jours).

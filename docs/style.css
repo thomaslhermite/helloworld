@@ -153,3 +153,4 @@ textarea {
 .note { margin-top: 12px; }
 dialog.typing { margin: calc(env(safe-area-inset-top) + 8px) auto auto; border-radius: 22px; }
 dialog.typing textarea { margin: 0 0 16px; }
+.new-habit { margin-top: 18px; }

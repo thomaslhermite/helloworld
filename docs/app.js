@@ -50,7 +50,7 @@ function writeJson(key, value) {
 let session = readJson(SESSION);
 const load = (userId) => c.normalize(readJson(dataKey(userId)));
 let state = load(session?.userId);
-let tab = 'today';
+let tab = 'habits';
 let viewedDay = null; // null = aujourd'hui, même après minuit
 let syncStatus = '';
 
@@ -136,7 +136,7 @@ const icon = (habit) => h('span', { class: 'emoji', 'aria-hidden': 'true' }, hab
 
 // --- Écrans ---
 
-const TABS = { today: 'Saisie', habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire', account: 'Compte' };
+const TABS = { habits: 'Habitudes', anecdotes: 'Anecdotes', todos: 'À faire', account: 'Compte' };
 
 function render() {
   const focused = document.activeElement?.dataset?.key;
@@ -144,28 +144,33 @@ function render() {
     'aria-current': tab === id && 'page', 'data-key': `tab-${id}`,
     onclick: () => { tab = id; viewedDay = null; render(); scrollTo(0, 0); },
   }, label)));
-  main.replaceChildren(...{ today: todayScreen, habits: habitsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
+  main.replaceChildren(...{ habits: habitsScreen, anecdotes: anecdotesScreen, todos: todosScreen, account: accountScreen }[tab]());
   if (focused && !sheet.open) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
-function todayScreen() {
+function habitsScreen() {
   const today = c.dayKey();
   const day = viewedDay ?? today;
   const move = (n) => { const d = c.addDays(day, n); viewedDay = d >= today ? null : d; render(); };
   const habits = [...c.liveHabits(state), ...c.sharedHabits(state)];
-  if (!habits.length) {
-    return [h('h1', null, 'Saisie'), h('div', { class: 'card empty' },
-      h('span', { class: 'emoji', 'aria-hidden': 'true' }, '🌱'),
-      h('p', null, 'Commencez par définir une habitude à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).'),
-      h('button', { class: 'btn primary', onclick: () => editHabit() }, 'Créer une habitude'))];
-  }
+  const archived = c.liveHabits(state, { archived: true });
   return [
-    h('h1', null, 'Saisie'),
-    h('div', { class: 'days' },
-      h('button', { class: 'icon', 'aria-label': 'Jour précédent', 'data-key': 'prev', onclick: () => move(-1) }, '‹'),
-      h('strong', null, relativeDay(day)),
-      h('button', { class: 'icon', 'aria-label': 'Jour suivant', 'data-key': 'next', disabled: day === today, onclick: () => move(1) }, '›')),
-    ...habits.map((habit) => habitCard(habit, day)),
+    h('h1', null, 'Habitudes'),
+    ...(habits.length ? [
+      h('div', { class: 'days' },
+        h('button', { class: 'icon', 'aria-label': 'Jour précédent', 'data-key': 'prev', onclick: () => move(-1) }, '‹'),
+        h('strong', null, relativeDay(day)),
+        h('button', { class: 'icon', 'aria-label': 'Jour suivant', 'data-key': 'next', disabled: day === today, onclick: () => move(1) }, '›')),
+      ...habits.map((habit) => habitCard(habit, day)),
+    ] : [
+      h('div', { class: 'card empty' },
+        h('span', { class: 'emoji', 'aria-hidden': 'true' }, '🌱'),
+        h('p', null, 'Commencez par définir une habitude à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).')),
+    ]),
+    h('button', { class: 'btn primary new-habit', 'data-key': 'new', onclick: () => editHabit() }, 'Nouvelle habitude'),
+    ...(archived.length ? [h('h2', null, 'Archivées'), ...archived.map((x) => h('div', { class: `card habit col${x.color}` },
+      h('button', { class: 'open', 'aria-label': `Modifier ${x.name}`, 'data-key': `edit-${x.id}`, onclick: () => editHabit(x) },
+        icon(x), h('span', { class: 'grow' }, h('span', { class: 'name' }, x.name), h('span', { class: 'sub' }, goalText(x))))))] : []),
   ];
 }
 
@@ -201,33 +206,13 @@ function sharedLine(habit, day) {
 }
 const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'le foyer';
 
-function habitsScreen() {
-  const habits = c.liveHabits(state);
-  const archived = c.liveHabits(state, { archived: true });
-  const swap = (i, j) => {
-    const list = [...habits];
-    [list[i], list[j]] = [list[j], list[i]];
-    list.forEach((x, order) => { if (x.order !== order) c.put(state, 'habits', { id: x.id, order }); });
-    save();
-  };
-  const row = (habit, i) => h('div', { class: `card row col${habit.color}` },
-    h('div', { class: 'habit grow' },
-      h('button', { class: 'open', 'aria-label': `Modifier ${habit.name}`, 'data-key': `edit-${habit.id}`, onclick: () => editHabit(habit) },
-        icon(habit),
-        h('span', { class: 'grow' }, h('span', { class: 'name' }, habit.name), h('span', { class: 'sub' }, goalText(habit) + (habit.shared && session ? ' · partagée' : ''))))),
-    i == null ? null : [
-      h('button', { class: 'icon', 'aria-label': `Monter ${habit.name}`, 'data-key': `up-${habit.id}`, disabled: i === 0, onclick: () => swap(i, i - 1) }, '↑'),
-      h('button', { class: 'icon', 'aria-label': `Descendre ${habit.name}`, 'data-key': `down-${habit.id}`, disabled: i === habits.length - 1, onclick: () => swap(i, i + 1) }, '↓')]);
-  const received = c.sharedHabits(state);
-  return [
-    h('h1', null, 'Mes habitudes'),
-    ...habits.map(row),
-    h('button', { class: 'btn primary', 'data-key': 'new', onclick: () => editHabit() }, 'Nouvelle habitude'),
-    ...(received.length ? [h('h2', null, 'Partagées avec moi'), ...received.map((x) => h('div', { class: `card habit col${x.color}` },
-      icon(x), h('span', { class: 'grow' }, h('span', { class: 'name' }, x.name),
-        h('span', { class: 'sub' }, `${goalText(x)} · réglée par ${ownerName(x)}`))))] : []),
-    ...(archived.length ? [h('h2', null, 'Archivées'), ...archived.map((x) => row(x))] : []),
-  ];
+// Échange une de mes habitudes avec sa voisine : -1 vers le haut, 1 vers le bas.
+function moveHabit(id, step) {
+  const list = c.liveHabits(state);
+  const i = list.findIndex((x) => x.id === id);
+  [list[i], list[i + step]] = [list[i + step], list[i]];
+  list.forEach((x, order) => { if (x.order !== order) c.put(state, 'habits', { id: x.id, order }); });
+  save();
 }
 
 function accountScreen() {
@@ -382,6 +367,18 @@ function openHabit(id, day) {
   const plural = (n, word) => `${fmt(n)} ${word}${n > 1 && !word.endsWith('s') ? 's' : ''}`;
   const lastText = s.last ? relativeDay(s.last) : 'Jamais';
 
+  const settings = () => {
+    const list = c.liveHabits(state);
+    const place = list.findIndex((x) => x.id === id);
+    const move = (step) => { moveHabit(id, step); refresh(); };
+    return h('div', null,
+      h('h2', null, 'Réglages'),
+      h('button', { class: 'btn', onclick: () => editHabit(state.habits[id]) }, 'Modifier l’habitude'),
+      list.length > 1 && h('div', { class: 'pair', style: { marginTop: '10px' } },
+        h('button', { class: 'btn', disabled: place === 0, onclick: () => move(-1) }, '↑ Monter'),
+        h('button', { class: 'btn', style: { marginTop: '0' }, disabled: place === list.length - 1, onclick: () => move(1) }, '↓ Descendre')));
+  };
+
   openSheet(`${habit.emoji} ${habit.name}`.trim(),
     h('p', { class: 'muted' }, goalText(habit) + (habit.ownerId ? ` · partagée par ${ownerName(habit)}` : '')),
     h('form', {
@@ -417,6 +414,7 @@ function openHabit(id, day) {
       return h('div', { class: 'stat' }, h('b', null, m.name),
         h('span', { class: 'muted' }, `${progressText(habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
     }))] : []),
+    habit.ownerId ? '' : settings(),
     h('h2', null, others.length ? 'Mes saisies' : 'Saisies'),
     entries.length
       ? h('div', null, ...entries.slice(0, 50).map((e) => h('div', { class: 'row' },
