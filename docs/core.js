@@ -7,11 +7,11 @@ export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 10;
+const SCHEMA = 11;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {} });
+export const emptyShared = () => ({ stamp: '', members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {} });
 export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -179,6 +179,11 @@ export function merge(a, b, { send = false } = {}) {
 }
 
 // Tâche de la maison : récurrente et partagée, faite pour tout le monde dès que l'un la fait.
+// Une tâche commune peut être faite par chacun : l'objectif vaut pour chaque personne, et suffit une fois pour le couple.
+export const myPartDone = (state, habit, day) => goalMet(habit, periodTotal(habit, dayTotals(state, habit.id), day));
+// Une tâche commune quotidienne : une fois chacun par jour (ou l'objectif, s'il est plus grand), pas plus.
+export const mayNote = (state, habit, day, value) => !isCommon(habit) || habit.period !== 'day' || habit.goal == null || habit.direction === 'max'
+  || round((dayTotals(state, habit.id).get(day) ?? 0) + value) <= Math.max(habit.goal, habit.step);
 export const isCommon = (habit) => habit.recurring && !!(habit.ownerId || habit.shared);
 
 // Les totaux par jour qui comptent pour l'objectif : les miens, plus ceux du foyer si elle est commune.
@@ -500,7 +505,24 @@ export function shares(state, me, from, today) {
     sum.points += x.points;
     sum.challenges.set(x.id, x);
   }
-  return people.map((p) => ({ name: p.name, ...sums.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  return people.map((p) => ({ id: p.id, name: p.name, ...sums.get(p.id) })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
+// Évolution du curseur sur deux mois : les soirs enregistrés par le serveur, puis l'état actuel.
+// `people` : le résultat de `shares` ; `share` : la part de la première personne, 0,5 si personne n'a de points.
+export function evolution(state, people, today) {
+  const from = addDays(today, -60);
+  const days = new Map();
+  for (const { day, userId, points } of state.shared.evenings) {
+    if (day < from || day >= today) continue;
+    days.set(day, { ...days.get(day), [userId]: points });
+  }
+  const point = (day, [a, b]) => ({ day, points: [a, b], share: a + b ? a / (a + b) : 0.5 });
+  return [
+    ...[...days].map(([day, by]) => [day, people.map((p) => by[p.id ?? state.me])])
+      .filter(([, both]) => both.every((n) => n !== undefined)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, both]) => point(day, both)),
+    point(today, people.map((p) => p.points)),
+  ];
 }
 
 // Mes habitudes affichées dans le même groupe que celle-ci.
@@ -617,6 +639,7 @@ function normalizeShared(raw) {
     out[kind] = normalize({ [kind]: raw[kind] })[kind];
     for (const x of Object.values(out[kind])) x.ownerId = String(raw[kind][x.id]?.ownerId ?? '');
   }
+  out.evenings = (raw.evenings ?? []).filter((x) => isDay(x?.day) && num(x.points)).map((x) => ({ day: x.day, userId: String(x.userId), points: x.points }));
   out.votes = (raw.votes ?? []).map((v) => ({ anecdoteId: String(v.anecdoteId), userId: String(v.userId) }));
   out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
   return out;

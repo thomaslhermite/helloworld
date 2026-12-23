@@ -316,3 +316,18 @@ a { color: var(--accent); }
 .challenge .points { flex: none; font-size: 20px; color: var(--accent); text-align: right; }
 .challenge .points small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 .marks .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+.curve { display: block; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.curve-title { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+.curve-row { display: flex; gap: 8px; }
+.curve svg { flex: 1; min-width: 0; align-self: flex-start; }
+.poles { flex: none; display: flex; flex-direction: column; justify-content: space-between; padding-bottom: 22px; font-size: 13px; color: var(--muted); }
+.pole { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pole i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c4); }
+.pole:last-child i { background: var(--c5); }
+.pole .who { max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+.curve .up { fill: var(--c4); opacity: .28; }
+.curve .down { fill: var(--c5); opacity: .28; }
+.curve line { stroke: var(--muted); stroke-width: 1; }
+.curve .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.curve circle { fill: var(--card); stroke: var(--ink); stroke-width: 2.5; }
+.curve text { font-size: 12.5px; fill: var(--muted); }

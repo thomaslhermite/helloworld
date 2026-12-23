@@ -2,7 +2,8 @@
 // (Durable Object). Un compte appartient à un couple de deux personnes au plus ; rien ne
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
-import { COMMON, KINDS, normalize } from '../docs/core.js';
+import { COMMON, KINDS, addDays, emptyState, normalize, receive } from '../docs/core.js';
+import { KEPT, lastEvening, missingEvenings, nextEvening } from './evenings.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
@@ -61,6 +62,8 @@ export class Store extends DurableObject {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS challenges_rev ON challenges (user_id, rev);
+      CREATE TABLE IF NOT EXISTS evenings (
+        couple TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL, points REAL NOT NULL, PRIMARY KEY (couple, day, user_id));
       CREATE INDEX IF NOT EXISTS todos_rev ON todos (user_id, rev);
       CREATE INDEX IF NOT EXISTS anecdotes_rev ON anecdotes (user_id, rev);
       CREATE INDEX IF NOT EXISTS reactions_rev ON reactions (user_id, rev);
@@ -70,6 +73,34 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     `);
     ctx.storage.transactionSync(() => this.migrate());
+    // Sans réveil programmé (première fois), rattraper tout de suite les soirs passés.
+    ctx.blockConcurrencyWhile(async () => {
+      if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now());
+    });
+  }
+
+  // Chaque soir à 23 h. Un soir manqué est rattrapé au réveil suivant.
+  async alarm() {
+    const evening = lastEvening(Date.now());
+    for (const { couple } of this.rows('SELECT couple FROM users GROUP BY couple HAVING COUNT(*) = ?', COUPLE)) {
+      try {
+        this.ctx.storage.transactionSync(() => this.recordEvenings(couple, evening));
+      } catch (e) {
+        console.error('soir non enregistré', e); // les autres couples ne doivent pas en pâtir
+      }
+    }
+    await this.ctx.storage.setAlarm(nextEvening(Date.now()));
+  }
+  recordEvenings(couple, evening) {
+    const [user] = this.rows('SELECT id, name, couple FROM users WHERE couple = ? ORDER BY id', couple);
+    const last = this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', couple)[0].day;
+    if (last >= evening) return;
+    // Le même calcul que dans l'app, à partir de ce qu'elle recevrait.
+    const all = Object.fromEntries(KINDS.map((table) => [table, this.itemsOf(user, table)]));
+    const state = { ...receive(emptyState(), emptyState(), { ...all, cursor: 0, shared: this.sharedView(user, '') }), me: user.id };
+    for (const { day, points } of missingEvenings(state, last, evening)) {
+      for (const [id, n] of points) this.sql.exec('INSERT OR REPLACE INTO evenings VALUES (?, ?, ?, ?)', couple, day, id, n);
+    }
   }
 
   // Avant les couples, une installation = un foyer. Les comptes existants restent reliés entre eux
@@ -247,6 +278,7 @@ export class Store extends DurableObject {
       this.sql.exec('DELETE FROM sessions WHERE user_id = ?', user.id);
       this.sql.exec('DELETE FROM users WHERE id = ?', user.id);
       this.sql.exec('DELETE FROM invites WHERE couple = ?', user.couple);
+      this.sql.exec('DELETE FROM evenings WHERE couple = ?', user.couple);
       // Le droit d'inviter d'autres couples ne doit pas disparaître avec son dernier titulaire.
       if (user.admin && !this.rows('SELECT 1 FROM users WHERE admin = 1').length) {
         this.sql.exec('UPDATE users SET admin = 1 WHERE couple = ?', user.couple);
@@ -302,8 +334,9 @@ export class Store extends DurableObject {
     return json({ ok: true });
   }
 
-  // Chacun garde ce qu'il a créé et ne voit plus rien de l'autre.
+  // Chacun garde ce qu'il a créé et ne voit plus rien de l'autre. La courbe commune disparaît.
   unlink(user) {
+    this.sql.exec('DELETE FROM evenings WHERE couple = ?', user.couple);
     this.sql.exec('UPDATE users SET couple = ? WHERE id = ?', crypto.randomUUID(), user.id);
     return json({ ok: true });
   }
@@ -363,14 +396,17 @@ export class Store extends DurableObject {
             t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at ?? (t.day ? Date.parse(t.day) : 0), JSON.stringify(t));
         }
       }
-      const mine = (table) => Object.fromEntries(
-        this.rows(`SELECT id, data FROM ${table} WHERE user_id = ? AND rev > ?`, user.id, cursor).map((r) => [r.id, JSON.parse(r.data)]));
       const stamp = this.sharedStamp(user);
       return json({
-        cursor: rev, rejected, account: { email: user.login.includes('@') ? user.login : null, admin: !!user.admin }, ...Object.fromEntries(KINDS.map((table) => [table, mine(table)])),
+        cursor: rev, rejected, account: { email: user.login.includes('@') ? user.login : null, admin: !!user.admin }, ...Object.fromEntries(KINDS.map((table) => [table, this.itemsOf(user, table, cursor)])),
         shared: body.stamp === stamp ? null : this.sharedView(user, stamp),
       });
     });
+  }
+
+  // Ce que `user` a créé et qui a changé depuis `cursor`.
+  itemsOf(user, table, cursor = 0) {
+    return Object.fromEntries(this.rows(`SELECT id, data FROM ${table} WHERE user_id = ? AND rev > ?`, user.id, cursor).map((r) => [r.id, JSON.parse(r.data)]));
   }
 
   // Change dès que ce que voit `user` de l'autre a pu changer.
@@ -378,7 +414,8 @@ export class Store extends DurableObject {
     const members = this.members(user).map((m) => m.id);
     const max = (table, ids) => Math.max(0, ...ids.map((id) => this.rows(`SELECT MAX(rev) AS rev FROM ${table} WHERE user_id = ?`, id)[0].rev ?? 0));
     const all = [user.id, ...members];
-    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), ...COMMON.map((table) => max(table, all)), max('reactions', members)].join('.');
+    return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), ...COMMON.map((table) => max(table, all)), max('reactions', members),
+      this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', user.couple)[0].day ?? ''].join('.');
   }
   members(user) {
     return this.rows('SELECT id, name FROM users WHERE couple = ? AND id <> ? ORDER BY name', user.couple, user.id);
@@ -400,7 +437,9 @@ export class Store extends DurableObject {
     const votes = this.rows(`SELECT DISTINCT r.anecdote_id AS anecdoteId, r.user_id AS userId
       FROM reactions r JOIN anecdotes a ON a.id = r.anecdote_id
       WHERE r.vote = 1 AND r.user_id IN ${theirs} AND (a.user_id = ? OR (a.visible = 1 AND a.user_id IN ${theirs}))`, ...them, user.id, ...them);
-    return { stamp, members: this.members(user), habits, totals, anecdotes: latest('anecdotes'), votes, ...Object.fromEntries(COMMON.map((table) => [table, latest(table)])) };
+    const evenings = this.rows('SELECT day, user_id AS userId, points FROM evenings WHERE couple = ? AND day >= ? ORDER BY day',
+      user.couple, addDays(lastEvening(Date.now()), -KEPT));
+    return { stamp, members: this.members(user), evenings, habits, totals, anecdotes: latest('anecdotes'), votes, ...Object.fromEntries(COMMON.map((table) => [table, latest(table)])) };
   }
 }
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../docs/core.js';
+import { lastEvening, missingEvenings, nextEvening } from '../src/evenings.js';
 
 const habit = (o = {}) => ({
   id: 'h', name: 'Test', emoji: '', unit: '', step: 1, goal: 2, direction: 'min',
@@ -176,7 +177,7 @@ test('accueil : qui a fait quoi, habitudes communes seulement', () => {
   c.addEntry(s, 'cuisine', '2026-03-03', 1); // hors des 7 jours
   s.shared.members = [{ id: 'u2', name: 'Anne' }];
   s.shared.totals = [['cuisine', 2], ['marche', 20], ['lecture', 5]].map(([habitId, total]) => ({ habitId, userId: 'u2', day: '2026-03-04', total }));
-  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10').map(({ challenges, ...p }) => ({ ...p, habits: Object.fromEntries(p.habits) })), [
+  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10').map(({ id, challenges, ...p }) => ({ ...p, habits: Object.fromEntries(p.habits) })), [
     { name: 'Anne', count: 4, points: 16, habits: { cuisine: 2, marche: 2 } }, { name: 'Zoé', count: 1, points: 5, habits: { cuisine: 1 } }]);
   const effort = (x) => c.normalize({ habits: { h: { ...s.habits.cuisine, id: 'h', effort: x } } }).habits.h.effort;
   assert.deepEqual([effort(8), effort(undefined), effort(4)], [8, 1, 1]);
@@ -292,4 +293,47 @@ test('défis : étapes, points dans le curseur, couple actuel seulement', () => 
   assert.deepEqual(kept, s.challenges);
   assert.equal(c.normalize({ challenges: [{ ...kept[id], points: 50, max: 100 }] }).challenges[id].points, 8);
   assert.deepEqual(c.normalize({ challenges: [{ ...kept[id], step: 'toString' }] }).challenges, {});
+});
+
+test('soirs : 23 h à Paris, été comme hiver', () => {
+  const at = (iso) => Date.parse(iso);
+  assert.deepEqual(['2026-12-23T21:59:59Z', '2026-12-23T22:00:00Z', '2026-07-01T20:59:59Z', '2026-07-01T21:00:00Z', '2026-12-23T23:30:00Z'].map((x) => lastEvening(at(x))),
+    ['2026-12-22', '2026-12-23', '2026-06-30', '2026-07-01', '2026-12-23']);
+  const next = (x) => new Date(nextEvening(at(x))).toISOString().slice(0, 16);
+  assert.deepEqual(['2026-12-23T12:34:00Z', '2026-12-23T22:00:00Z', '2026-10-24T21:00:01Z', '2026-03-28T22:00:01Z'].map(next),
+    ['2026-12-23T22:00', '2026-12-24T22:00', '2026-10-25T22:00', '2026-03-29T21:00'], 'changements d’heure compris');
+});
+
+test('courbe : soirs passés recalculés, puis un par soir, et l’état actuel', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  c.put(s, 'habits', habit({ id: 'h', recurring: true, shared: true, step: 1, effort: 3 }));
+  c.addEntry(s, 'h', '2026-03-01', 1);
+  s.shared.totals = [{ habitId: 'h', userId: 'elle', day: '2026-03-03', total: 3 }];
+  const show = (list) => list.map((x) => [x.day.slice(8), Object.fromEntries(x.points)]);
+  const all = missingEvenings(s, null, '2026-03-10');
+  assert.deepEqual([all.length, show(all)[0], show(all)[2], show(all)[7], show(all)[9]],
+    [10, ['01', { elle: 0, moi: 3 }], ['03', { elle: 9, moi: 3 }], ['08', { elle: 9, moi: 0 }], ['10', { elle: 0, moi: 0 }]]);
+  assert.deepEqual(missingEvenings(s, '2026-03-08', '2026-03-10').map((x) => x.day), ['2026-03-09', '2026-03-10']);
+  assert.deepEqual([missingEvenings(s, '2026-03-10', '2026-03-10'), missingEvenings(c.emptyState(), null, '2026-03-10')], [[], []]);
+  s.shared.evenings = all.flatMap((x) => x.points.map(([userId, points]) => ({ day: x.day, userId, points })));
+  s.shared.evenings.push({ day: '2026-03-09', userId: 'parti', points: 5 }, { day: '2025-12-01', userId: 'moi', points: 5 }, { day: '2025-12-01', userId: 'elle', points: 5 });
+  const curve = c.evolution(s, c.shares(s, 'Moi', '2026-03-05', '2026-03-11'), '2026-03-11');
+  assert.deepEqual([curve.length, curve[0].share, curve[2].share, curve[7].share, curve.at(-1)], [11, 0, 0.75, 1, { day: '2026-03-11', points: [0, 0], share: 0.5 }]);
+});
+
+test('tâche commune quotidienne : une fois chacun', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  const day = '2026-03-10';
+  const h = c.put(s, 'habits', habit({ id: 'h', recurring: true, shared: true, goal: 1, effort: 3 }));
+  s.shared.totals = [{ habitId: 'h', userId: 'elle', day, total: 1 }];
+  assert.deepEqual([c.myPartDone(s, h, day), c.mayNote(s, h, day, 1)], [false, true], 'faite par elle, encore possible pour moi');
+  c.addEntry(s, 'h', day, 1);
+  assert.deepEqual([c.myPartDone(s, h, day), c.mayNote(s, h, day, 1), c.mayNote(s, h, '2026-03-09', 1)], [true, false, true]);
+  assert.deepEqual(c.shares(s, 'Moi', day, day).map((p) => p.points), [3, 3]);
+  const may = (o) => c.mayNote(s, { ...h, ...o }, day, 1);
+  assert.deepEqual([may({ goal: 2 }), may({ period: 'week' }), may({ shared: false }), may({ goal: null })], [true, true, true, true]);
 });

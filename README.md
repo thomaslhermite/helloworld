@@ -39,6 +39,9 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
   complexité de l'habitude : Facile 1, Moyen 3, Difficile 5, Très difficile 8. Le curseur penche vers la personne qui a
   le plus de points. Changer la complexité recalcule aussi les jours passés.
 
+Sous le curseur, sa courbe sur deux mois glissants. Le serveur enregistre l'état du curseur chaque soir à 23 h, heure de Paris ; un soir
+enregistré ne change plus. La première fois, les soirs passés sont recalculés à partir des saisies. Délier les comptes efface la courbe.
+
 Toucher un anneau montre ce qui est fait et ce qui reste à faire ; toucher le curseur, les points de chacun par habitude.
 
 ## Défis
@@ -71,7 +74,8 @@ Pour une habitude partagée, **Qui a fait quoi** indique la personne, le jour et
 2. Dans le réglage d'une habitude, cocher **Partager avec mon/ma partenaire**.
 
 Chacun fait ses propres saisies. Pour une tâche **récurrente**, le compteur d'une habitude partagée est commun :
-dès que l'un l'a fait, c'est fait pour tout le foyer. Pour une habitude partagée, les membres voient les totaux par jour des autres.
+dès que l'un l'a fait, c'est fait pour le couple. L'autre peut la faire aussi et gagner ses points ; une tâche quotidienne, une fois chacun par jour.
+Pour une habitude partagée, les membres voient les totaux par jour des autres.
 Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
 
 ## Repas

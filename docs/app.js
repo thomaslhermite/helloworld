@@ -275,7 +275,38 @@ function sharesCard(people) {
     h('span', { class: 'duo' },
       h('span', null, h('b', null, fmt(a.points)), ` ${a.name}`, h('span', { class: 'sub' }, `${fmt(a.count)} fois`)),
       h('span', null, `${b.name} `, h('b', null, fmt(b.points)), h('span', { class: 'sub' }, `${fmt(b.count)} fois`))),
-    h('span', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.points / sum) * 100 : 50}%` } })));
+    h('span', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.points / sum) * 100 : 50}%` } })),
+    cursorCurve(people));
+}
+
+// La courbe monte vers la personne de gauche du curseur, descend vers celle de droite ; au milieu, 50-50.
+function cursorCurve(people) {
+  const today = c.dayKey();
+  const list = c.evolution(state, people, today);
+  const title = h('span', { class: 'curve-title' }, 'Évolution sur 2 mois');
+  if (list.length < 2) return h('span', { class: 'curve' }, title, h('span', { class: 'sub' }, 'La courbe se dessine soir après soir, à 23 h.'));
+  const W = 236, H = 132, left = 3, right = W - 9, top = 9, bottom = H - 23, middle = (top + bottom) / 2;
+  const span = Math.max(14, c.daysBetween(list[0].day, today));
+  const reach = list.every((p) => Math.abs(p.share - 0.5) <= 0.3) ? 0.3 : 0.5; // échelle : 80 % ou 100 %
+  const x = (day) => right - ((right - left) * c.daysBetween(day, today)) / span;
+  const y = (share) => middle - ((share - 0.5) / reach) * (middle - top);
+  const points = list.map((p) => `${x(p.day).toFixed(1)},${y(p.share).toFixed(1)}`);
+  const line = `M${points.join('L')}`;
+  const area = `${line}L${right},${middle}L${x(list[0].day).toFixed(1)},${middle}Z`;
+  const half = (id, from) => svg('clipPath', { id }, svg('rect', { x: 0, y: from, width: W, height: H / 2 }));
+  const last = list.at(-1);
+  const label = (day, anchor) => svg('text', { x: x(day), y: H - 4, 'text-anchor': anchor }, short(day));
+  const start = c.addDays(today, -span);
+  const pole = (p) => h('span', { class: 'pole' }, h('i'), h('span', { class: 'who' }, p.name), ` ${reach === 0.3 ? 80 : 100} %`);
+  const said = (p) => `${dateText(p.day, { day: 'numeric', month: 'long' })}, ${people.map((q, i) => `${q.name} ${fmt(p.points[i])}`).join(', ')}`;
+  return h('span', { class: 'curve' }, title, h('span', { class: 'curve-row' },
+    h('span', { class: 'poles', 'aria-hidden': 'true' }, pole(people[0]), h('span', null, '50-50'), pole(people[1])),
+    svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Évolution du curseur. ${said(list[0])}. ${said(last)}.` },
+      half('curve-up', middle - H / 2), half('curve-down', middle),
+      svg('path', { class: 'up', d: area, 'clip-path': 'url(#curve-up)' }), svg('path', { class: 'down', d: area, 'clip-path': 'url(#curve-down)' }),
+      svg('line', { x1: left, x2: right, y1: middle, y2: middle }),
+      svg('path', { class: 'line', d: line }), svg('circle', { cx: x(last.day), cy: y(last.share), r: 5.5 }),
+      label(start, 'start'), label(c.addDays(start, Math.round(span / 2)), 'middle'), label(today, 'end'))));
 }
 
 const pts = (n) => `${n} pt${n > 1 ? 's' : ''}`;
@@ -555,11 +586,12 @@ const contributions = (habit) => [{ name: 'Vous', totals: c.dayTotals(state, hab
 
 // Ajoute une saisie, et fait la fête si c'est elle qui atteint l'objectif.
 function record(habit, day, value) {
-  const reached = () => habit.direction !== 'max' && c.goalMet(habit, c.periodTotal(habit, totalsOf(state, habit), day));
+  const reached = () => (habit.direction === 'max' ? 0
+    : c.goalMet(habit, c.periodTotal(habit, totalsOf(state, habit), day)) + c.myPartDone(state, habit, day));
   const before = reached();
   const entry = c.addEntry(state, habit.id, day, value);
   // Après le redessin de la feuille, qui effacerait l'animation.
-  if (!before && reached()) setTimeout(() => party(habit.emoji || habit.name[0], sheet.open ? sheet : document.body));
+  if (reached() > before) setTimeout(() => party(habit.emoji || habit.name[0], sheet.open ? sheet : document.body));
   return entry;
 }
 
@@ -581,6 +613,7 @@ function habitTile(habit, day) {
   const total = c.periodTotal(habit, totals, day);
   const status = statusOf(habit, totals, day);
   const done = status?.color === 'ok' && habit.direction !== 'max';
+  const finished = done && c.myPartDone(state, habit, day); // l'autre l'a faite : je peux la faire aussi
   const who = session && c.isCommon(habit)
     ? contributions(habit).filter((m) => c.periodTotal(habit, m.totals, day) > 0).map((m) => m.name) : [];
   const sub = done ? ['Fait', who.join(', ')].filter(Boolean).join(' · ')
@@ -591,7 +624,7 @@ function habitTile(habit, day) {
   return h('div', { class: 'tile-box' },
     h('button', {
       class: `tile ${habit.period}${done ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
-      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${done ? 'Ouvrir le détail' : `Ajouter ${amount(habit, habit.step)}`}`,
+      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}. ${finished ? 'Ouvrir le détail' : `Ajouter ${amount(habit, habit.step)}`}`,
       onpointerdown: (e) => {
         if (e.button) return;
         held = false;
@@ -605,7 +638,7 @@ function habitTile(habit, day) {
       onclick: (e) => {
         release();
         if (held && e.detail) return; // fin d'un appui long
-        if (done) open(); else note(habit, day);
+        if (finished) open(); else note(habit, day);
       },
     },
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
@@ -852,7 +885,7 @@ function editHabit(habit, preset) {
         h('input', { type: 'checkbox', name: 'shared', checked: !!v.shared && !!(session || habit), disabled: !session }),
         h('span', null, h('strong', null, 'Partager avec mon/ma partenaire'),
           h('span', { class: 'sub' }, session
-            ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app. Pour une tâche récurrente, le compteur est commun : dès que l’un l’a fait, c’est fait pour tous.'
+            ? 'Les autres membres voient cette habitude et vos totaux, même passés, et y ajoutent leurs propres saisies. Si vous arrêtez, elle disparaît de leur app. Pour une tâche récurrente, le compteur est commun : dès que l’un l’a fait, c’est fait pour vous deux. L’autre peut la faire aussi : une tâche quotidienne, une fois chacun par jour.'
             : 'Il faut d’abord se connecter, avec la roue en haut à droite de l’écran.'))),
       error,
       h('button', { class: 'btn primary' }, 'Enregistrer')),
@@ -910,6 +943,7 @@ function openHabit(id, day) {
         const on = f.get('day');
         if (!value) return void (error.textContent = 'Entrez un nombre supérieur à 0.');
         if (!on || on > today) return void (error.textContent = 'Choisissez une date passée ou aujourd’hui.');
+        if (session && !c.mayNote(state, habit, on, value)) return void (error.textContent = `Vous l’avez déjà faite ${relativeDay(on).toLowerCase()} : ${habit.goal > habit.step ? `${amount(habit, habit.goal)} chacun` : 'une fois chacun'} par jour.`);
         record(habit, on, value);
         day = on;
         refresh();
