@@ -296,6 +296,11 @@ const IDEAS = [
   { name: 'Étendre une lessive', emoji: '👕', recurring: true, shared: true, period: 'week' },
   { name: 'Plier le linge', emoji: '👖', recurring: true, shared: true, period: 'week' },
   { name: 'Ranger le linge', emoji: '🧦', recurring: true, shared: true, period: 'week' },
+  { name: 'Passer l’aspirateur', emoji: '🧹', recurring: true, shared: true, period: 'week' },
+  { name: 'Passer la serpillière', emoji: '🪣', recurring: true, shared: true, period: 'week' },
+  { name: 'Laver la douche', emoji: '🚿', recurring: true, shared: true, period: 'month' },
+  { name: 'Laver les toilettes du haut', emoji: '🚽', recurring: true, shared: true, period: 'week' },
+  { name: 'Laver les toilettes du bas', emoji: '🧻', recurring: true, shared: true, period: 'week' },
 ];
 
 function habitsScreen() {
