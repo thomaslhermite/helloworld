@@ -198,11 +198,55 @@ function goTo(id) {
 
 const GAUGE_NAMES = { day: ['Aujourd’hui', 'Quotidien'], week: ['7 jours', 'Hebdo'], month: ['30 jours', 'Mensuel'] };
 
-function gauge({ period, done, total }) {
+// Le détail d'un rond : ce qui est fait, par qui, et ce qui ne l'est pas. Lecture seule, comme celui du curseur.
+function openGauge({ period, from, items, done, total }) {
+  const today = c.dayKey();
+  const by = (habit) => {
+    if (!session) return null;
+    const names = c.isCommon(habit) ? contributions(habit).filter((m) => c.sumRange(m.totals, from, today) > 0).map((m) => m.name) : ['Vous'];
+    return `par ${names.map((n) => (n === 'Vous' ? 'vous' : n)).join(' et ')}`;
+  };
+  const line = ({ habit, total: sum, done: ok }) => {
+    const late = !ok && statusOf(habit, totalsOf(state, habit), today)?.color === 'late';
+    return h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
+      h('span', { class: 'grow' }, h('strong', null, habit.name),
+        h('span', { class: 'sub' }, ok ? by(habit) : `${fmt(sum)} / ${amount(habit, habit.goal)}${late ? ' · en retard' : ''}`)),
+      h('span', { class: `dot ${ok ? 'ok' : late ? 'late' : 'todo'}`, 'aria-hidden': 'true' }));
+  };
+  const section = (title, list) => (list.length ? [h('h3', null, title), h('div', { class: 'card list' }, ...list.map(line))] : []);
+  openSheet(`${GAUGE_NAMES[period][0]}${total ? ` · ${done}/${total}` : ''}`,
+    ...(total ? [...section('À faire', items.filter((x) => !x.done)), ...section('Fait', items.filter((x) => x.done))]
+      : [h('p', { class: 'muted' }, `Aucune habitude ${{ day: 'quotidienne', week: 'hebdomadaire', month: 'mensuelle' }[period]} avec un objectif à atteindre.`)]));
+}
+
+// Le détail du curseur : une ligne par habitude, une colonne par personne.
+function openShares(people) {
+  const rows = [...c.liveHabits(state), ...c.sharedHabits(state)]
+    .map((habit) => ({ habit, times: people.map((p) => p.habits.get(habit.id) ?? 0) }))
+    .map((x) => ({ ...x, points: x.times.reduce((a, b) => a + b, 0) * x.habit.effort }))
+    .filter((x) => x.points > 0)
+    .sort((a, b) => b.points - a.points);
+  const points = (n) => `${n} pt${n > 1 ? 's' : ''}`;
+  openSheet('Qui a fait quoi · 7 jours', rows.length
+    ? h('table', { class: 'shares' },
+      h('thead', null, h('tr', null, h('td', null), ...people.map((p) => h('th', { scope: 'col' }, p.name)))),
+      h('tbody', null, ...rows.map(({ habit, times }) => h('tr', null,
+        h('th', { scope: 'row' }, `${habit.emoji} ${habit.name}`.trim(), h('small', null, `${points(habit.effort)} à chaque fois`)),
+        ...times.map((n) => h('td', null, ...(n ? [h('b', null, fmt(n * habit.effort)), h('small', null, `${fmt(n)} fois`)] : ['–'])))))),
+      h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total des points'),
+        ...people.map((p) => h('td', null, h('b', null, fmt(p.points)), h('small', null, `${fmt(p.count)} fois`))))))
+    : h('p', { class: 'muted' }, 'Aucune habitude récurrente partagée n’a été notée ces 7 derniers jours.'));
+}
+
+function gauge(data) {
+  const { period, done, total } = data;
   const [name, every] = GAUGE_NAMES[period];
   const length = 2 * Math.PI * 50;
   const circle = (cls, dash) => svg('circle', { class: cls, cx: 60, cy: 60, r: 50, 'stroke-dasharray': dash, transform: 'rotate(-90 60 60)' });
-  return h('div', { class: `gauge ${period}`, role: 'img', 'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${done} sur ${total}` : 'aucune habitude'}` },
+  return h('button', {
+    class: `gauge ${period}`, 'data-key': `gauge-${period}`, onclick: () => openGauge(data),
+    'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${done} sur ${total}` : 'aucune habitude'}. Voir le détail`,
+  },
     svg('svg', { viewBox: '0 0 120 120' }, circle('track-ring', 'none'),
       ...(done ? [circle('ring', `${(length * done) / total} ${length}`)] : []),
       svg('text', { x: 60, y: 69, 'text-anchor': 'middle' }, total ? `${done}/${total}` : '–')),
@@ -211,16 +255,17 @@ function gauge({ period, done, total }) {
 
 // À deux, un curseur qui penche vers la personne qui en a fait le plus ; à plus, une ligne par personne.
 function sharesCard(people) {
+  const attrs = { class: 'card shares-card', 'data-key': 'shares', onclick: () => openShares(people) };
   if (people.length !== 2) {
-    return h('div', { class: 'card' }, ...people.map((p) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.name, h('span', { class: 'sub' }, `${fmt(p.count)} fois`)), h('strong', null, fmt(p.points)))));
+    return h('button', attrs, ...people.map((p) => h('span', { class: 'row' }, h('span', { class: 'grow' }, p.name, h('span', { class: 'sub' }, `${fmt(p.count)} fois`)), h('strong', null, fmt(p.points)))));
   }
   const [a, b] = people;
   const sum = a.points + b.points;
-  return h('div', { class: 'card' },
-    h('div', { class: 'duo' },
+  return h('button', attrs,
+    h('span', { class: 'duo' },
       h('span', null, h('b', null, fmt(a.points)), ` ${a.name}`, h('span', { class: 'sub' }, `${fmt(a.count)} fois`)),
       h('span', null, `${b.name} `, h('b', null, fmt(b.points)), h('span', { class: 'sub' }, `${fmt(b.count)} fois`))),
-    h('div', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.points / sum) * 100 : 50}%` } })));
+    h('span', { class: 'cursor', 'aria-hidden': 'true' }, h('i', { style: { left: `${sum ? (b.points / sum) * 100 : 50}%` } })));
 }
 
 function homeScreen() {

@@ -269,9 +269,12 @@ export const GAUGES = { day: 1, week: 7, month: 30 };
 export function progress(state, today, totalsOf = countedTotals) {
   const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
   return Object.entries(GAUGES).map(([period, days]) => {
-    const list = habits.filter((x) => x.period === period);
-    const done = list.filter((x) => sumRange(totalsOf(state, x), addDays(today, 1 - days), today) >= x.goal).length;
-    return { period, days, done, total: list.length };
+    const from = addDays(today, 1 - days);
+    const items = habits.filter((x) => x.period === period).map((habit) => {
+      const total = sumRange(totalsOf(state, habit), from, today);
+      return { habit, total, done: total >= habit.goal };
+    });
+    return { period, from, items, done: items.filter((x) => x.done).length, total: items.length };
   });
 }
 
@@ -283,7 +286,7 @@ export const EFFORTS = [1, 3, 5, 8];
 // Un « + » compte pour une fois, quelle que soit l'unité.
 export function shares(state, me, from, today) {
   const people = [{ id: null, name: me }, ...state.shared.members];
-  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0 }]));
+  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0, habits: new Map() }]));
   for (const habit of [...liveHabits(state), ...sharedHabits(state)].filter(isCommon)) {
     const all = [{ id: null, totals: dayTotals(state, habit.id) }, ...memberTotals(state, habit)];
     for (const { id, totals } of all) {
@@ -293,6 +296,7 @@ export function shares(state, me, from, today) {
         const sum = sums.get(id);
         sum.count += times;
         sum.points += times * (habit.effort ?? 1);
+        sum.habits.set(habit.id, (sum.habits.get(habit.id) ?? 0) + times); // nombre de fois, pour le détail
       }
     }
   }

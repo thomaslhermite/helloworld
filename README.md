@@ -38,6 +38,8 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
   complexité de l'habitude : Facile 1, Moyen 3, Difficile 5, Très difficile 8. Le curseur penche vers la personne qui a
   le plus de points. Changer la complexité recalcule aussi les jours passés.
 
+Toucher un anneau montre ce qui est fait et ce qui reste à faire ; toucher le curseur, les points de chacun par habitude.
+
 ## Habitudes
 
 L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle habitude** en bas de liste pour en créer une.
