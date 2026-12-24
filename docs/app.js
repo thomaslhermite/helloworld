@@ -524,7 +524,7 @@ let slide = '';
 let shifted = 0; // une habitude faite change de groupe, donc de place : ne pas toucher sa remplaçante par erreur
 const justShifted = () => Date.now() - shifted < 350;
 function changing(habit, day, action) {
-  const color = () => statusOf(habit, totalsOf(state, habit), day)?.color;
+  const color = () => dotOf(habit, day)?.color;
   const before = color();
   action();
   if (color() !== before) shifted = Date.now();
@@ -572,7 +572,7 @@ const archivedList = (habits) => (habits.length ? [h('h2', null, 'Archivées'), 
 // Ce qui reste à faire (les retards d'abord), ce qui est fait, puis ce qui n'a rien à atteindre.
 function groupedHabits(habits, day, list) {
   const place = (x) => list.findIndex((y) => y.key === c.categoryOf(x, list));
-  const color = new Map(habits.map((x) => [x.id, x.direction === 'max' ? null : statusOf(x, totalsOf(state, x), day)?.color]));
+  const color = new Map(habits.map((x) => [x.id, x.direction === 'max' ? null : dotOf(x, day)?.color]));
   const sorted = [...habits].sort((a, b) => (color.get(b.id) === 'late') - (color.get(a.id) === 'late') || place(a) - place(b));
   const group = (title, wanted) => {
     const some = sorted.filter((x) => wanted(color.get(x.id)));
@@ -608,8 +608,8 @@ function habitResults() {
     render();
   };
   const count = (key) => {
-    const goals = habits.filter(inside(key)).filter((x) => x.goal != null && x.direction !== 'max' && statusOf(x, totalsOf(state, x), day)?.color !== 'skip');
-    return goals.length ? `${goals.filter((x) => c.goalMet(x, c.periodTotal(x, totalsOf(state, x), day))).length}/${goals.length}` : '';
+    const goals = habits.filter(inside(key)).filter((x) => x.goal != null && x.direction !== 'max').map((x) => dotOf(x, day)?.color).filter((x) => x !== 'skip');
+    return goals.length ? `${goals.filter((x) => x === 'ok').length}/${goals.length}` : '';
   };
   const all = category === c.ALL;
   const here = habits.filter(inside(category));
@@ -658,6 +658,17 @@ function statusOf(habit, totals, day) {
     over: { color: 'late', label: 'Dépassé' },
   }[status];
 }
+// La couleur dans l'onglet Habitudes : les tuiles anticipent l'échéance, les cartes suivent leur objectif.
+function dotOf(habit, day) {
+  const totals = totalsOf(state, habit);
+  if (!habit.recurring || habit.goal == null || habit.direction === 'max') return statusOf(habit, totals, day);
+  return {
+    ok: { color: 'ok', label: 'Fait' },
+    soon: { color: 'todo', label: habit.period === 'day' ? 'À faire' : 'À prévoir' },
+    late: { color: 'late', label: 'Urgent' },
+    skip: { color: 'skip', label: 'Pas nécessaire' },
+  }[c.due(habit, totals, day, c.skipsOf(state, habit))] ?? null;
+}
 // Le nom, suivi de la pastille de couleur.
 const nameLine = (habit, status) => h('span', { class: 'title' }, h('span', { class: 'name' }, habit.name),
   status ? h('span', { class: `dot ${status.color}`, 'aria-hidden': 'true' }) : null);
@@ -698,7 +709,7 @@ const contributions = (habit) => [{ name: 'Vous', totals: c.dayTotals(state, hab
 // Ajoute une saisie, et fait la fête si c'est elle qui atteint l'objectif.
 function record(habit, day, value) {
   const reached = () => (habit.direction === 'max' ? 0
-    : c.goalMet(habit, c.periodTotal(habit, totalsOf(state, habit), day)) + c.myPartDone(state, habit, day));
+    : c.goalMet(habit, c.periodTotal(habit, totalsOf(state, habit), day)) + c.myPartDone(state, habit, day) + (dotOf(habit, day)?.color === 'ok'));
   const before = reached();
   const entry = c.addEntry(state, habit.id, day, value);
   // Après le redessin de la feuille, qui effacerait l'animation.
@@ -720,13 +731,15 @@ const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true
 const EVERY_DAYS = { day: '1 j', week: '7 j', month: '30 j', quarter: '90 j' };
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestre' };
 // Récurrentes : une tuile chacune. Toucher note l'habitude (sans effet si elle est déjà faite) ; un appui long ouvre un menu.
+// Verte : la toucher ne fait rien. Une tâche quotidienne faite par l'autre reste à noter pour moi.
+const settled = (habit, day) => habit.direction !== 'max' && dotOf(habit, day)?.color === 'ok' && (habit.period !== 'day' || c.myPartDone(state, habit, day));
 const NOT_NOW = { day: 'Pas aujourd’hui', week: 'Pas cette semaine', month: 'Pas ce mois-ci', quarter: 'Pas ce trimestre' };
 const NOT_THEN = { day: 'Pas ce jour-là', week: 'Pas cette semaine-là', month: 'Pas ce mois-là', quarter: 'Pas ce trimestre-là' };
 
 // Le menu d'une tuile. `held` : ouvert par un appui long, le doigt est encore posé ; le lever ne doit rien choisir.
 function habitMenu(habit, day, held) {
-  const status = statusOf(habit, totalsOf(state, habit), day)?.color;
-  const finished = status === 'ok' && habit.direction !== 'max' && c.myPartDone(state, habit, day);
+  const status = dotOf(habit, day)?.color;
+  const again = c.dayTotals(state, habit.id).get(day) > 0 && settled(habit, day); // déjà faite par moi ce jour-là
   const points = c.isCommon(habit) ? habit.effort : 0;
   const now = c.periodStart(day, habit.period) === c.periodStart(c.dayKey(), habit.period);
   const notNow = (now ? NOT_NOW : NOT_THEN)[habit.period];
@@ -739,7 +752,7 @@ function habitMenu(habit, day, held) {
   openSheet(`${habit.emoji} ${habit.name}`.trim(),
     h('p', { class: 'muted' }, [EVERY[habit.period], points && plural(points, 'point')].filter(Boolean).join(' · ')),
     h('div', { class: 'menu', onpointerdown: () => { held = false; } },
-      finished ? null : item('✓', habit.goal > habit.step ? `Ajouter ${amount(habit, habit.step)}` : 'C’est fait', () => changing(habit, day, () => note(habit, day))),
+      again ? null : item('✓', habit.goal > habit.step ? `Ajouter ${amount(habit, habit.step)}` : 'C’est fait', () => changing(habit, day, () => note(habit, day))),
       habit.direction !== 'max' && ['todo', 'late'].includes(status) ? item(h('i', { class: 'dot skip' }), notNow, () => {
         changing(habit, day, () => skip(true));
         toast(`${habit.name} : ${notNow.toLowerCase()}`, () => skip(false));
@@ -751,15 +764,15 @@ function habitMenu(habit, day, held) {
 function habitTile(habit, day) {
   const totals = totalsOf(state, habit);
   const total = c.periodTotal(habit, totals, day);
-  const status = statusOf(habit, totals, day);
+  const status = dotOf(habit, day);
   const done = status?.color === 'ok' && habit.direction !== 'max';
-  const finished = done && c.myPartDone(state, habit, day); // l'autre l'a faite : je peux la faire aussi
-  const who = session && c.isCommon(habit)
-    ? contributions(habit).filter((m) => c.periodTotal(habit, m.totals, day) > 0).map((m) => m.name) : [];
-  const points = c.isCommon(habit) ? habit.effort : 0; // une habitude perso ne compte pas dans le curseur
+  const finished = settled(habit, day);
   const since = c.daysSince(totals, day);
+  const last = since === null ? null : c.addDays(day, -since);
+  const who = last && session && c.isCommon(habit) ? contributions(habit).filter((m) => m.totals.get(last) > 0).map((m) => m.name) : [];
+  const points = c.isCommon(habit) ? habit.effort : 0; // une habitude perso ne compte pas dans le curseur
   const ago = since === null ? 'Jamais' : since ? `Il y a ${since}\u00a0j` : '';
-  const progress = total > 0 ? `${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '';
+  const progress = total > 0 && !(habit.goal && total >= habit.goal) ? `${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '';
   const sub = (done ? [ago || 'Fait', who.join(', ')] : [progress, ago]).filter(Boolean).join(' · ');
   const said = since === null ? 'jamais faite' : since ? `dernière fois il y a ${since} jour${since > 1 ? 's' : ''}` : 'faite ce jour';
   const open = (byHand) => habitMenu(habit, day, byHand);

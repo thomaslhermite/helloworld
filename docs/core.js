@@ -503,6 +503,33 @@ export function skip(state, habit, day, on) {
   put(state, 'skips', known ? { ...known, on } : { id: newId(), habitId: habit.id, period: habit.period, day: start, on, shared: isCommon(habit), deleted: false });
 }
 
+// --- La pastille des tuiles : anticiper, d'après les jours écoulés depuis la dernière fois ---
+// 'ok' : tranquille ; 'soon' : à prévoir ; 'late' : urgent ou en retard ; 'skip' : pas nécessaire ; null : pas encore créée.
+// N'entre dans aucune statistique : les anneaux, la flamme et les séries suivent `status` et leurs propres règles.
+const DAYS = { day: 1, week: 7, month: 30, quarter: 90 };
+export function dueLimits(habit) {
+  if (habit.period === 'day') return { soon: 1, late: 2 };
+  const every = DAYS[habit.period] / Math.max(1, Math.round(habit.goal / habit.step));
+  const soon = Math.max(1, Math.ceil(every * 0.7 - 1e-9));
+  return { soon, late: Math.max(soon + 1, Math.ceil(every * 0.85 - 1e-9)) };
+}
+export function due(habit, totals, day, skips = new Set()) {
+  if (day < firstDay(habit, totals)) return null;
+  const daily = habit.period === 'day';
+  const { soon, late } = dueLimits(habit);
+  const since = daysSince(totals, day);
+  if (daily ? goalMet(habit, totals.get(day) ?? 0) : since !== null && since < soon) return 'ok';
+  if (skips.has(periodStart(day, habit.period))) return 'skip';
+  // Jamais faite, ou de retour après « pas nécessaire » : orange d'abord, et le délai repart de ce jour-là.
+  let from = since === null ? firstDay(habit, totals) : addDays(day, -since);
+  let restart = since === null;
+  for (const start of skips) {
+    const back = addDays(periodEnd(start, habit.period), 1);
+    if (back <= day && back > from) { from = back; restart = true; }
+  }
+  return daysBetween(from, day) + (restart && daily ? 1 : 0) >= late ? 'late' : 'soon';
+}
+
 export function progress(state, today, totalsOf = countedTotals) {
   const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
   return Object.entries(GAUGES).map(([period, days]) => {

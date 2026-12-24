@@ -66,6 +66,9 @@ nécessaire (aujourd'hui, cette semaine…), détail et réglages
 (toucher une tuile déjà faite ne fait rien, pour ne pas la compter deux fois).
 L'étiquette donne la fréquence (1, 7, 30 ou 90 jours) ; en bas, les jours écoulés depuis la dernière fois, par l'un ou l'autre,
 et les points que vaut la tâche dans le curseur (rien pour une habitude perso).
+La pastille d'une tuile anticipe, d'après les jours écoulés depuis la dernière fois : verte, orange à partir de 70 % du délai, rouge à partir
+de 85 % (hebdo : 5 puis 6 jours ; mensuel : 21 puis 26 ; trimestre : 63 puis 77 ; quotidien : hier, puis avant). Les groupes et les compteurs
+des catégories la suivent ; les anneaux et les séries de l'accueil n'en dépendent pas. Une tuile verte ne se note plus qu'avec le menu.
 Une tâche « pas nécessaire » prend un rond vide, pour les deux et pour sa période seulement : elle ne donne pas de points et sort du compte
 des anneaux et de la flamme. La toucher la note quand même.
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur

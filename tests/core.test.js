@@ -456,3 +456,22 @@ test('pas nécessaire : statut, période, retard, séries, anneaux et flamme', (
   assert.deepEqual([c.flame(s, '2026-03-06').count, c.flame(s, '2026-03-06').jokers, c.flame(s, '2026-03-06').days.has('2026-03-05')], [3, 2, false]);
   assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).skips, s.skips);
 });
+
+test('pastille : anticipe l’échéance d’après les jours écoulés', () => {
+  const at = (h, totals, n, skips) => c.due(h, totals, c.addDays('2026-03-04', n), new Set(skips));
+  const series = (h, days, totals = T({ '2026-03-04': 1 })) => days.map((n) => at(h, totals, n)).join(' ');
+  const make = (period, o) => habit({ goal: 1, period, createdDay: '2026-03-04', ...o });
+  assert.equal(series(make('day'), [0, 1, 2]), 'ok soon late');
+  assert.equal(series(make('week'), [0, 4, 5, 6, 20]), 'ok ok soon late late');
+  assert.equal(series(make('month'), [20, 21, 25, 26]), 'ok soon soon late');
+  assert.equal(series(make('quarter'), [62, 63, 76, 77]), 'ok soon soon late');
+  assert.equal(series(make('week', { goal: 2 }), [2, 3, 4]), 'ok soon late');
+  assert.equal(series(make('week'), [-1, 0, 5, 6], T({})), ' soon soon late', 'jamais faite');
+  assert.equal(series(make('day'), [0, 1], T({})), 'soon late');
+  assert.equal(at(make('day', { goal: 2 }), T({ '2026-03-04': 1 }), 0), 'soon', 'commencée');
+  // pas nécessaire : semaine du 9 au 15, puis orange au retour ; faite quand même : verte
+  const [w, week] = [make('week'), ['2026-03-09']];
+  assert.deepEqual([4, 5, 11, 12, 17, 18].map((n) => at(w, T({ '2026-03-04': 1 }), n, week)), ['ok', 'skip', 'skip', 'soon', 'soon', 'late']);
+  assert.equal(at(w, T({ '2026-03-04': 1, '2026-03-12': 1 }), 9, week), 'ok');
+  assert.deepEqual([1, 2, 3].map((n) => at(make('day'), T({ '2026-03-04': 1 }), n, ['2026-03-05'])), ['skip', 'soon', 'late']);
+});
