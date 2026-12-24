@@ -63,6 +63,10 @@ export class Store extends DurableObject {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS challenges_rev ON challenges (user_id, rev);
+      CREATE TABLE IF NOT EXISTS skips (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS skips_rev ON skips (user_id, rev);
       CREATE TABLE IF NOT EXISTS evenings (
         couple TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL, points REAL NOT NULL, PRIMARY KEY (couple, day, user_id));
       CREATE TABLE IF NOT EXISTS push (

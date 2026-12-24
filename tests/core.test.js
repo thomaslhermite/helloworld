@@ -420,3 +420,39 @@ test('jours depuis la dernière fois', () => {
   const totals = T({ '2026-03-01': 1, '2026-03-05': 2, '2026-03-07': 0, '2026-03-20': 1 });
   assert.deepEqual(['2026-02-28', '2026-03-01', '2026-03-04', '2026-03-08', '2026-03-20'].map((d) => c.daysSince(totals, d)), [null, 0, 3, 3, 0]);
 });
+
+test('pas nécessaire : statut, période, retard, séries, anneaux et flamme', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  const make = (id, period = 'day') => { c.put(s, 'habits', habit({ id, goal: 1, period, recurring: true, shared: true, createdDay: '2026-03-02' })); return s.habits[id]; };
+  const [a, b, w] = [make('a'), make('b'), make('w', 'week')];
+  const look = (x, day, today = day) => c.status(x, c.countedTotals(s, x), day, today, c.skipsOf(s, x));
+  for (const d of ['02', '03']) for (const id of ['a', 'b']) c.addEntry(s, id, `2026-03-${d}`, 1);
+  c.addEntry(s, 'a', '2026-03-04', 1);
+  assert.equal(look(b, '2026-03-04'), 'todo');
+  c.skip(s, b, '2026-03-04', true);
+  assert.deepEqual([look(b, '2026-03-04'), look(b, '2026-03-04', '2026-03-05'), look(b, '2026-03-05')], ['skip', 'skip', 'todo'], 'pas de retard le lendemain');
+  const f = c.flame(s, '2026-03-04');
+  assert.deepEqual([f.count, f.done, f.need, f.skipped], [3, 1, 1, 1]);
+  assert.equal(c.streak(b, c.countedTotals(s, b), '2026-03-05', c.skipsOf(s, b)), 2);
+  assert.deepEqual(c.progress(s, '2026-03-04').map((x) => [x.done, x.total])[0], [1, 1]);
+  // toute la semaine, quel que soit le jour ; un seul élément par période
+  c.skip(s, w, '2026-03-05', true);
+  assert.deepEqual([look(w, '2026-03-03'), look(w, '2026-03-08'), look(w, '2026-03-09')], ['skip', 'skip', 'todo']);
+  c.skip(s, w, '2026-03-07', false);
+  assert.equal(look(w, '2026-03-08'), 'todo');
+  assert.equal(Object.values(s.skips).length, 2);
+  // l'autre l'a annulée : je peux la remettre, sans en devenir propriétaire
+  s.shared.skips.x = { id: 'x', habitId: 'a', period: 'day', day: '2026-03-06', on: true, shared: true, deleted: false, updatedAt: 1, ownerId: 'elle' };
+  assert.equal(look(a, '2026-03-06'), 'skip');
+  c.skip(s, a, '2026-03-06', false);
+  assert.deepEqual([look(a, '2026-03-06'), s.skips.x.ownerId], ['late', 'elle']);
+  // la faire quand même
+  c.addEntry(s, 'b', '2026-03-04', 1);
+  assert.equal(look(b, '2026-03-04'), 'done');
+  // tout annuler : jour neutre
+  for (const x of [a, b]) c.skip(s, x, '2026-03-05', true);
+  assert.deepEqual([c.flame(s, '2026-03-06').count, c.flame(s, '2026-03-06').jokers, c.flame(s, '2026-03-06').days.has('2026-03-05')], [3, 2, false]);
+  assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).skips, s.skips);
+});

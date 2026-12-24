@@ -1,18 +1,18 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips'];
 // Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
-export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges'];
+export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 11;
+const SCHEMA = 12;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -97,21 +97,23 @@ export function daysSince(totals, day) {
 // Où en est l'objectif de la période qui contient `day` : 'done' (vert), 'todo' (orange), et en rouge
 // 'late' (période précédente manquée, celle-ci pas encore faite), 'missed' (période finie sans l'avoir fait)
 // ou 'over' (maximum dépassé). null sans objectif, ou avant la création de l'habitude.
-export function status(habit, totals, day, today) {
+// `skips` : les périodes où elle n'est pas nécessaire ('skip'), voir `skipsOf`.
+export function status(habit, totals, day, today, skips = new Set()) {
   const first = firstDay(habit, totals);
   const end = periodEnd(day, habit.period);
   if (habit.goal == null || end < first) return null;
   if (goalMet(habit, periodTotal(habit, totals, day))) return 'done';
   if (habit.direction === 'max') return 'over';
   const start = periodStart(day, habit.period);
+  if (skips.has(start)) return 'skip';
   if (end < today) return start >= first ? 'missed' : null; // créée en cours de période : pas de reproche
   const before = periodStart(addDays(start, -1), habit.period);
-  return before >= first && !goalMet(habit, periodTotal(habit, totals, before)) ? 'late' : 'todo';
+  return before >= first && !skips.has(before) && !goalMet(habit, periodTotal(habit, totals, before)) ? 'late' : 'todo';
 }
 
 // Périodes consécutives réussies. La période en cours ne casse une série « au moins »
 // que lorsqu'elle est finie ; une série « au plus » ne la compte qu'une fois finie.
-export function streak(habit, totals, today) {
+export function streak(habit, totals, today, skips = new Set()) {
   if (habit.goal == null) return null;
   const first = periodStart(firstDay(habit, totals), habit.period);
   let start = periodStart(today, habit.period);
@@ -120,12 +122,13 @@ export function streak(habit, totals, today) {
   let n = habit.direction !== 'max' && met ? 1 : 0;
   for (;;) {
     start = periodStart(addDays(start, -1), habit.period);
-    if (start < first || !goalMet(habit, periodTotal(habit, totals, start))) return n;
-    n++;
+    if (start < first) return n;
+    if (goalMet(habit, periodTotal(habit, totals, start))) n++;
+    else if (!skips.has(start)) return n; // pas nécessaire : ni comptée, ni cassée
   }
 }
 
-export function stats(habit, totals, today) {
+export function stats(habit, totals, today, skips) {
   const tracked = Math.max(1, daysBetween(firstDay(habit, totals), today) + 1);
   const span = Math.min(30, tracked);
   const from = addDays(today, 1 - span);
@@ -139,7 +142,7 @@ export function stats(habit, totals, today) {
     perDay: round(total30 / span),
     active,
     last,
-    streak: streak(habit, totals, today),
+    streak: streak(habit, totals, today, skips),
   };
 }
 
@@ -484,15 +487,32 @@ export const editChallenge = (state, id, changes) => editCommon(state, 'challeng
 // Les « au plus » n'y sont pas : il n'y a rien à faire pour elles.
 // Une habitude trimestrielle est comptée avec les mensuelles, mais sur 90 jours.
 export const GAUGES = { day: 1, week: 7, month: 30 };
+// --- « Pas nécessaire » : une tâche annulée pour sa période en cours (jour, semaine…), pour les deux ---
+// Le premier jour de la période sert de repère ; la fréquence est gardée, au cas où elle changerait ensuite.
+const skipsFor = (state, habit) => {
+  const last = new Map();
+  for (const x of [...Object.values(state.skips), ...Object.values(state.shared.skips)]) {
+    if (x.habitId === habit.id && x.period === habit.period && !x.deleted && !(last.get(x.day)?.updatedAt >= x.updatedAt)) last.set(x.day, x);
+  }
+  return last;
+};
+export const skipsOf = (state, habit) => new Set([...skipsFor(state, habit).values()].filter((x) => x.on).map((x) => x.day));
+export function skip(state, habit, day, on) {
+  const start = periodStart(day, habit.period);
+  const known = skipsFor(state, habit).get(start);
+  put(state, 'skips', known ? { ...known, on } : { id: newId(), habitId: habit.id, period: habit.period, day: start, on, shared: isCommon(habit), deleted: false });
+}
+
 export function progress(state, today, totalsOf = countedTotals) {
   const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
   return Object.entries(GAUGES).map(([period, days]) => {
     const items = habits.filter((x) => x.period === period || (period === 'month' && x.period === 'quarter')).map((habit) => {
       const from = addDays(today, 1 - (habit.period === 'quarter' ? 90 : days));
       const total = sumRange(totalsOf(state, habit), from, today);
-      return { habit, from, total, done: total >= habit.goal };
+      const done = total >= habit.goal;
+      return { habit, from, total, done, skipped: !done && skipsOf(state, habit).has(periodStart(today, habit.period)) };
     });
-    return { period, items, done: items.filter((x) => x.done).length, total: items.length };
+    return { period, items, done: items.filter((x) => x.done).length, total: items.filter((x) => !x.skipped).length };
   });
 }
 
@@ -565,17 +585,19 @@ export function flame(state, today) {
   const oldest = addDays(today, -399); // le serveur ne partage que 400 jours : même résultat sur les deux téléphones
   const habits = [...liveHabits(state), ...sharedHabits(state)]
     .filter((x) => isCommon(x) && x.period === 'day' && x.goal != null && x.direction !== 'max')
-    .map((habit) => { const totals = countedTotals(state, habit); return { habit, totals, from: firstDay(habit, totals) }; });
+    .map((habit) => { const totals = countedTotals(state, habit); return { habit, totals, from: firstDay(habit, totals), skips: skipsOf(state, habit) }; });
   const days = new Map(); // jour -> 'ok' | 'joker' | 'missed' ; absent : aucune tâche ce jour-là
-  let count = 0, record = 0, month = '', left = JOKERS, now = { done: 0, need: 0 };
+  let count = 0, record = 0, month = '', left = JOKERS, now = { done: 0, need: 0, skipped: 0 };
   let day = habits.reduce((min, x) => (x.from < min ? x.from : min), today);
   if (day < oldest) day = oldest;
   for (; day <= today; day = addDays(day, 1)) {
     if (day.slice(0, 7) !== month) { month = day.slice(0, 7); left = JOKERS; }
-    const list = habits.filter((x) => x.from <= day);
-    const done = list.filter((x) => goalMet(x.habit, x.totals.get(day) ?? 0)).length;
+    const met = (x) => goalMet(x.habit, x.totals.get(day) ?? 0);
+    const known = habits.filter((x) => x.from <= day);
+    const list = known.filter((x) => met(x) || !x.skips.has(day));
+    const done = list.filter(met).length;
     const need = Math.max(0, Math.ceil(list.length * 0.8 - 1e-9));
-    if (day === today) now = { done, need };
+    if (day === today) now = { done, need, skipped: known.length - list.length };
     if (!list.length) continue;
     if (done >= need) {
       days.set(day, 'ok');
@@ -779,6 +801,13 @@ export function normalize(raw) {
     if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.dish !== 'string') continue;
     out.likes[x.id] = {
       id: x.id, dish: x.dish.slice(0, 120), on: !!x.on, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.skips ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.habitId !== 'string' || !isDay(x.day) || !Object.hasOwn(PERIODS, x.period)) continue;
+    out.skips[x.id] = {
+      id: x.id, habitId: x.habitId.slice(0, 64), period: x.period, day: x.day, on: !!x.on, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
       ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }

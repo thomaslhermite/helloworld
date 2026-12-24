@@ -61,10 +61,13 @@ dans le curseur à partir de ce jour-là. Passé l'échéance, elle peut noter s
 L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle habitude** en bas de liste pour en créer une.
 Un point de couleur indique où en est l'objectif : **vert** c'est fait, **orange** à faire sur la période en cours,
 **rouge** la période précédente a été manquée et ce n'est toujours pas fait (ou le maximum est dépassé).
-Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **appui long** ouvre l'historique et les réglages
+Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **appui long** ouvre un menu : c'est fait, pas
+nécessaire (aujourd'hui, cette semaine…), détail et réglages
 (toucher une tuile déjà faite ne fait rien, pour ne pas la compter deux fois).
 L'étiquette donne la fréquence (1, 7, 30 ou 90 jours) ; en bas, les jours écoulés depuis la dernière fois, par l'un ou l'autre,
 et les points que vaut la tâche dans le curseur (rien pour une habitude perso).
+Une tâche « pas nécessaire » prend un rond vide, pour les deux et pour sa période seulement : elle ne donne pas de points et sort du compte
+des anneaux et de la flamme. La toucher la note quand même.
 Quand l'objectif est atteint, l'icône de l'habitude explose en étoiles et en cœurs (version calme si l'iPhone est réglé sur
 « Réduire les animations »).
 Chaque catégorie, et « Tous » affiché à l'ouverture, montre ce qui reste à faire (les retards d'abord), puis ce qui est fait. Le champ de filtre cherche dans

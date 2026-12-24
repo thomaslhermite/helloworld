@@ -217,16 +217,17 @@ function openGauge({ period, items, done, total }) {
     const names = c.isCommon(habit) ? contributions(habit).filter((m) => c.sumRange(m.totals, from, today) > 0).map((m) => m.name) : ['Vous'];
     return `par ${names.map((n) => (n === 'Vous' ? 'vous' : n)).join(' et ')}`;
   };
-  const line = ({ habit, from, total: sum, done: ok }) => {
-    const late = !ok && statusOf(habit, totalsOf(state, habit), today)?.color === 'late';
+  const line = ({ habit, from, total: sum, done: ok, skipped }) => {
+    const late = !ok && !skipped && statusOf(habit, totalsOf(state, habit), today)?.color === 'late';
     return h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
       h('span', { class: 'grow' }, h('strong', null, habit.name),
-        h('span', { class: 'sub' }, habit.period === 'quarter' && 'Sur 3 mois · ', ok ? by(habit, from) : `${fmt(sum)} / ${amount(habit, habit.goal)}${late ? ' · en retard' : ''}`)),
-      h('span', { class: `dot ${ok ? 'ok' : late ? 'late' : 'todo'}`, 'aria-hidden': 'true' }));
+        h('span', { class: 'sub' }, habit.period === 'quarter' && 'Sur 3 mois · ', ok ? by(habit, from) : skipped ? NOT_NOW[habit.period] : `${fmt(sum)} / ${amount(habit, habit.goal)}${late ? ' · en retard' : ''}`)),
+      h('span', { class: `dot ${ok ? 'ok' : skipped ? 'skip' : late ? 'late' : 'todo'}`, 'aria-hidden': 'true' }));
   };
   const section = (title, list) => (list.length ? [h('h3', null, title), h('div', { class: 'card list' }, ...list.map(line))] : []);
   openSheet(`${GAUGE_NAMES[period][0]}${total ? ` · ${done}/${total}` : ''}`,
-    ...(total ? [...section('À faire', items.filter((x) => !x.done)), ...section('Fait', items.filter((x) => x.done))]
+    ...(items.length ? [...section('À faire', items.filter((x) => !x.done && !x.skipped)), ...section('Fait', items.filter((x) => x.done)),
+      ...section('Pas nécessaire', items.filter((x) => x.skipped))]
       : [h('p', { class: 'muted' }, `Aucune habitude ${{ day: 'quotidienne', week: 'hebdomadaire', month: 'mensuelle' }[period]} avec un objectif à atteindre.`)]));
 }
 
@@ -252,13 +253,13 @@ function openShares(people) {
 }
 
 function gauge(data) {
-  const { period, done, total } = data;
+  const { period, items, done, total } = data;
   const [name, every] = GAUGE_NAMES[period];
   const length = 2 * Math.PI * 50;
   const circle = (cls, dash) => svg('circle', { class: cls, cx: 60, cy: 60, r: 50, 'stroke-dasharray': dash, transform: 'rotate(-90 60 60)' });
   return h('button', {
     class: `gauge ${period}`, 'data-key': `gauge-${period}`, onclick: () => openGauge(data),
-    'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${done} sur ${total}` : 'aucune habitude'}. Voir le détail`,
+    'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${done} sur ${total}` : items.length ? 'rien de nécessaire' : 'aucune habitude'}. Voir le détail`,
   },
     svg('svg', { viewBox: '0 0 120 120' }, circle('track-ring', 'none'),
       ...(done ? [circle('ring', `${(length * done) / total} ${length}`)] : []),
@@ -459,7 +460,7 @@ function openStreaks() {
     h('div', { class: 'card' },
       head('🔥', `La flamme : ${plural(flame.count, 'jour')}`, `Record : ${plural(flame.record, 'jour')}`),
       h('p', { class: 'muted' }, 'Un jour compte quand vous avez fait, à vous deux, au moins 80 % des tâches quotidiennes communes.'),
-      h('p', null, h('strong', null, !flame.need ? 'Ajoutez une tâche quotidienne commune pour l’allumer.'
+      h('p', null, h('strong', null, !flame.need ? (flame.skipped ? 'Rien de nécessaire aujourd’hui.' : 'Ajoutez une tâche quotidienne commune pour l’allumer.')
         : missing > 0 ? `Encore ${plural(missing, 'tâche')} aujourd’hui.` : 'C’est gagné pour aujourd’hui 🎉')),
       h('div', { class: 'calendar' }, ...['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => h('span', { class: 'weekday', 'aria-hidden': 'true' }, d)), ...cells),
       h('p', { class: 'muted legend' }, '🔥 réussi · 🃏 joker · « · » manqué'),
@@ -577,7 +578,7 @@ function groupedHabits(habits, day, list) {
     const some = sorted.filter((x) => wanted(color.get(x.id)));
     return some.length ? [h('h2', { class: 'group' }, `${title} `, h('small', null, some.length)), ...habitList(some, day)] : [];
   };
-  return [...group('À faire', (x) => x === 'todo' || x === 'late'), ...group('Fait', (x) => x === 'ok'), ...group('Suivi', (x) => !x)];
+  return [...group('À faire', (x) => x === 'todo' || x === 'late'), ...group('Fait', (x) => x === 'ok'), ...group('Suivi', (x) => !x), ...group('Pas nécessaire', (x) => x === 'skip')];
 }
 
 function habitResults() {
@@ -607,7 +608,7 @@ function habitResults() {
     render();
   };
   const count = (key) => {
-    const goals = habits.filter(inside(key)).filter((x) => x.goal != null && x.direction !== 'max');
+    const goals = habits.filter(inside(key)).filter((x) => x.goal != null && x.direction !== 'max' && statusOf(x, totalsOf(state, x), day)?.color !== 'skip');
     return goals.length ? `${goals.filter((x) => c.goalMet(x, c.periodTotal(x, totalsOf(state, x), day))).length}/${goals.length}` : '';
   };
   const all = category === c.ALL;
@@ -619,7 +620,7 @@ function habitResults() {
     ...groupedHabits(here, day, real),
     here.length ? null : h('div', { class: 'card empty' }, h('p', { class: 'muted' }, all ? 'Choisissez une tâche ci-dessous, ou créez la vôtre.'
       : category === c.PERSONAL ? 'Vos habitudes à compter (verres d’eau, cafés…) ou à mesurer (minutes, pas, km…).' : 'Rien dans cette catégorie pour le moment.')),
-    here.some((x) => x.recurring) ? h('p', { class: 'muted hint' }, 'Toucher : c’est fait. Appui long : historique et réglages.') : null,
+    here.some((x) => x.recurring) ? h('p', { class: 'muted hint' }, 'Toucher : c’est fait. Appui long : pas nécessaire, détail et réglages.') : null,
     all && here.length ? null : ideaList(ideas.filter(inside(category))),
     h('div', { class: 'pager', 'aria-hidden': 'true' }, ...list.map((x, i) => h('i', { class: i === at && 'on' }))),
     h('button', { class: 'btn primary new-habit', 'data-key': 'new', onclick: () => editHabit(null, { category: all ? c.OTHER : category, recurring: category !== c.PERSONAL }) }, 'Nouvelle habitude'),
@@ -647,12 +648,13 @@ function swipePages(el, go) {
 
 // Vert : fait. Orange : à faire. Rouge : manqué. Toujours avec un mot, pas seulement une couleur.
 function statusOf(habit, totals, day) {
-  const status = c.status(habit, totals, day, c.dayKey());
+  const status = c.status(habit, totals, day, c.dayKey(), c.skipsOf(state, habit));
   return status && {
     done: { color: 'ok', label: habit.direction === 'max' ? 'Respecté' : 'Fait' },
     todo: { color: 'todo', label: 'À faire' },
     late: { color: 'late', label: `Pas fait ${{ day: 'hier', week: 'la semaine dernière', month: 'le mois dernier', quarter: 'le trimestre dernier' }[habit.period]}` },
     missed: { color: 'late', label: 'Pas fait' },
+    skip: { color: 'skip', label: 'Pas nécessaire' },
     over: { color: 'late', label: 'Dépassé' },
   }[status];
 }
@@ -717,7 +719,35 @@ const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true
 
 const EVERY_DAYS = { day: '1 j', week: '7 j', month: '30 j', quarter: '90 j' };
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestre' };
-// Récurrentes : une tuile chacune. Toucher note l'habitude (sans effet si elle est déjà faite) ; un appui long ouvre le détail.
+// Récurrentes : une tuile chacune. Toucher note l'habitude (sans effet si elle est déjà faite) ; un appui long ouvre un menu.
+const NOT_NOW = { day: 'Pas aujourd’hui', week: 'Pas cette semaine', month: 'Pas ce mois-ci', quarter: 'Pas ce trimestre' };
+const NOT_THEN = { day: 'Pas ce jour-là', week: 'Pas cette semaine-là', month: 'Pas ce mois-là', quarter: 'Pas ce trimestre-là' };
+
+// Le menu d'une tuile. `held` : ouvert par un appui long, le doigt est encore posé ; le lever ne doit rien choisir.
+function habitMenu(habit, day, held) {
+  const status = statusOf(habit, totalsOf(state, habit), day)?.color;
+  const finished = status === 'ok' && habit.direction !== 'max' && c.myPartDone(state, habit, day);
+  const points = c.isCommon(habit) ? habit.effort : 0;
+  const now = c.periodStart(day, habit.period) === c.periodStart(c.dayKey(), habit.period);
+  const notNow = (now ? NOT_NOW : NOT_THEN)[habit.period];
+  const skip = (on) => { c.skip(state, habit, day, on); save(); };
+  const item = (mark, text, action) => h('button', { class: 'menu-item', onclick: (e) => {
+    if (held && e.detail) return;
+    sheet.close();
+    action();
+  } }, h('span', { class: 'mark', 'aria-hidden': 'true' }, mark), text);
+  openSheet(`${habit.emoji} ${habit.name}`.trim(),
+    h('p', { class: 'muted' }, [EVERY[habit.period], points && plural(points, 'point')].filter(Boolean).join(' · ')),
+    h('div', { class: 'menu', onpointerdown: () => { held = false; } },
+      finished ? null : item('✓', habit.goal > habit.step ? `Ajouter ${amount(habit, habit.step)}` : 'C’est fait', () => changing(habit, day, () => note(habit, day))),
+      habit.direction !== 'max' && ['todo', 'late'].includes(status) ? item(h('i', { class: 'dot skip' }), notNow, () => {
+        changing(habit, day, () => skip(true));
+        toast(`${habit.name} : ${notNow.toLowerCase()}`, () => skip(false));
+      }) : null,
+      status === 'skip' ? item('↺', 'Remettre à faire', () => changing(habit, day, () => skip(false))) : null,
+      item('›', 'Détail et réglages', () => openHabit(habit.id, day))));
+}
+
 function habitTile(habit, day) {
   const totals = totalsOf(state, habit);
   const total = c.periodTotal(habit, totals, day);
@@ -732,12 +762,12 @@ function habitTile(habit, day) {
   const progress = total > 0 ? `${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '';
   const sub = (done ? [ago || 'Fait', who.join(', ')] : [progress, ago]).filter(Boolean).join(' · ');
   const said = since === null ? 'jamais faite' : since ? `dernière fois il y a ${since} jour${since > 1 ? 's' : ''}` : 'faite ce jour';
-  const open = () => openHabit(habit.id, day);
+  const open = (byHand) => habitMenu(habit, day, byHand);
   let timer, from, held = false;
   const release = () => clearTimeout(timer);
   return h('div', { class: 'tile-box' },
     h('button', {
-      class: `tile${done ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
+      class: `tile${done || status?.color === 'skip' ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
       'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}${points ? `, ${plural(points, 'point')}` : ''}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}, ${said}. ${finished ? 'Déjà fait' : `Ajouter ${amount(habit, habit.step)}`}`,
       'aria-disabled': finished ? 'true' : null,
       onpointerdown: (e) => {
@@ -745,7 +775,7 @@ function habitTile(habit, day) {
         held = false;
         from = [e.clientX, e.clientY];
         release();
-        timer = setTimeout(() => { held = true; open(); }, 500);
+        timer = setTimeout(() => { held = true; open(true); }, 500);
       },
       onpointermove: (e) => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 10) release(); },
       onpointerup: release, onpointercancel: release, onpointerleave: release,
@@ -753,7 +783,7 @@ function habitTile(habit, day) {
       onclick: (e) => {
         release();
         if (held && e.detail) return; // fin d'un appui long
-        if (finished || justShifted()) return; // déjà faite : seul l'appui long ouvre le détail
+        if (finished || justShifted()) return; // déjà faite : seul l'appui long ouvre le menu
         changing(habit, day, () => note(habit, day));
       },
     },
@@ -764,7 +794,7 @@ function habitTile(habit, day) {
       h('span', { class: 'foot' }, h('span', { class: 'sub' }, sub), effortBars(habit.effort))),
     status ? h('span', { class: `dot ${status.color}` }) : null,
     // L'appui long n'existe ni au clavier ni avec VoiceOver.
-    h('button', { class: 'details', 'data-key': `details-${habit.id}`, onclick: open }, `Détail : ${habit.name}`));
+    h('button', { class: 'details', 'data-key': `details-${habit.id}`, onclick: () => open(false) }, `Options : ${habit.name}`));
 }
 
 function sharedLine(habit, day) {
@@ -1129,7 +1159,7 @@ function openHabit(id, day) {
   const today = c.dayKey();
   const common = !!session && c.isCommon(habit);
   const totals = common ? c.countedTotals(state, habit) : c.dayTotals(state, id);
-  const s = c.stats(habit, totals, today);
+  const s = c.stats(habit, totals, today, c.skipsOf(state, habit));
   const others = common ? contributions(habit) : session ? c.memberTotals(state, habit) : [];
   const log = c.habitLog(state, habit).filter((e) => e.mine || session);
   const error = h('p', { class: 'error', role: 'alert' });
