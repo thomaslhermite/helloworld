@@ -28,4 +28,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 20 | 23/12 | 💡 | Habitudes | En bas de chaque tuile, le nombre de jours depuis la dernière fois que la tâche a été faite. | En ligne |
 | 21 | 23/12 | 💡 | Habitudes | Afficher sur chaque tuile combien de points vaut la tâche. | En ligne |
 | 22 | 24/12 | 💡 | Habitudes | Pouvoir annuler une tâche pour aujourd'hui (double toucher ?), avec un rond vide comme statut. | En ligne |
-| 23 | 24/12 | 💡 | Habitudes | La pastille de couleur anticipe : verte si la tâche vient d'être faite, orange puis rouge quand l'échéance approche (hebdo : 5 puis 6 jours). Statistiques de l'accueil inchangées. | Développé, à publier |
+| 23 | 24/12 | 💡 | Habitudes | La pastille de couleur anticipe : verte si la tâche vient d'être faite, orange puis rouge quand l'échéance approche (hebdo : 5 puis 6 jours). Statistiques de l'accueil inchangées. | En ligne |
