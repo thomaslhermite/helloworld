@@ -161,7 +161,9 @@ export function history(habit, totals, today) {
 
 export function put(state, kind, item) {
   const prev = state[kind][item.id];
-  const updatedAt = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1);
+  // Toujours après la version que je vois, même si l'horloge de l'autre téléphone est en avance : sinon ma modification serait ignorée.
+  const seen = Math.max(prev?.updatedAt ?? 0, state.shared[kind]?.[item.id]?.updatedAt ?? 0);
+  const updatedAt = Math.max(Date.now(), seen + 1);
   state.dirty[item.id] = updatedAt;
   return (state[kind][item.id] = { ...prev, ...item, updatedAt });
 }

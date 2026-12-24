@@ -217,12 +217,19 @@ function openGauge({ period, items, done, total }) {
     const names = c.isCommon(habit) ? contributions(habit).filter((m) => c.sumRange(m.totals, from, today) > 0).map((m) => m.name) : ['Vous'];
     return `par ${names.map((n) => (n === 'Vous' ? 'vous' : n)).join(' et ')}`;
   };
+  // L'ancienneté, la complexité et la pastille sont celles de l'onglet Habitudes ; le classement reste celui de l'anneau.
   const line = ({ habit, from, total: sum, done: ok, skipped }) => {
-    const late = !ok && !skipped && statusOf(habit, totalsOf(state, habit), today)?.color === 'late';
+    const status = dotOf(habit, today) ?? { color: 'todo', label: 'À faire' };
+    const since = c.daysSince(totalsOf(state, habit), today);
+    const progress = habit.recurring && habit.goal <= habit.step ? '' : `${fmt(sum)} / ${amount(habit, habit.goal)}`;
+    const points = pointsOf(habit);
     return h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
       h('span', { class: 'grow' }, h('strong', null, habit.name),
-        h('span', { class: 'sub' }, habit.period === 'quarter' && 'Sur 3 mois · ', ok ? by(habit, from) : skipped ? NOT_NOW[habit.period] : `${fmt(sum)} / ${amount(habit, habit.goal)}${late ? ' · en retard' : ''}`)),
-      h('span', { class: `dot ${ok ? 'ok' : skipped ? 'skip' : late ? 'late' : 'todo'}`, 'aria-hidden': 'true' }));
+        h('span', { class: 'sub' }, [habit.period === 'quarter' && 'Sur 3 mois', skipped && NOT_NOW[habit.period], !ok && !skipped && progress,
+          since === 0 ? 'Aujourd’hui' : sinceText(since), ok && by(habit, from)].filter(Boolean).join(' · '))),
+      habit.recurring ? h('span', { class: 'worth', role: 'img', 'aria-label': [EFFORT_NAMES[habit.effort], points && plural(points, 'point')].filter(Boolean).join(', ') },
+        points ? h('span', { class: 'points' }, pointsText(points)) : null, effortBars(habit.effort)) : null,
+      h('span', { class: `dot ${status.color}`, role: 'img', 'aria-label': status.label }));
   };
   const section = (title, list) => (list.length ? [h('h3', null, title), h('div', { class: 'card list' }, ...list.map(line))] : []);
   openSheet(`${GAUGE_NAMES[period][0]}${total ? ` · ${done}/${total}` : ''}`,
@@ -731,6 +738,10 @@ const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true
 const EVERY_DAYS = { day: '1 j', week: '7 j', month: '30 j', quarter: '90 j' };
 const EVERY = { day: 'Quotidien', week: 'Hebdo', month: 'Mensuel', quarter: 'Trimestre' };
 // Récurrentes : une tuile chacune. Toucher note l'habitude (sans effet si elle est déjà faite) ; un appui long ouvre un menu.
+const pointsOf = (habit) => (c.isCommon(habit) ? habit.effort : 0); // une habitude perso ne compte pas dans le curseur
+const pointsText = (n) => `${n}\u00a0pt${n > 1 ? 's' : ''}`;
+const sinceText = (since) => (since === null ? 'Jamais' : `Il y a ${since}\u00a0j`);
+
 // Verte : la toucher ne fait rien. Une tâche quotidienne faite par l'autre reste à noter pour moi.
 const settled = (habit, day) => habit.direction !== 'max' && dotOf(habit, day)?.color === 'ok' && (habit.period !== 'day' || c.myPartDone(state, habit, day));
 const NOT_NOW = { day: 'Pas aujourd’hui', week: 'Pas cette semaine', month: 'Pas ce mois-ci', quarter: 'Pas ce trimestre' };
@@ -740,7 +751,7 @@ const NOT_THEN = { day: 'Pas ce jour-là', week: 'Pas cette semaine-là', month:
 function habitMenu(habit, day, held) {
   const status = dotOf(habit, day)?.color;
   const again = c.dayTotals(state, habit.id).get(day) > 0 && settled(habit, day); // déjà faite par moi ce jour-là
-  const points = c.isCommon(habit) ? habit.effort : 0;
+  const points = pointsOf(habit);
   const now = c.periodStart(day, habit.period) === c.periodStart(c.dayKey(), habit.period);
   const notNow = (now ? NOT_NOW : NOT_THEN)[habit.period];
   const skip = (on) => { c.skip(state, habit, day, on); save(); };
@@ -770,8 +781,8 @@ function habitTile(habit, day) {
   const since = c.daysSince(totals, day);
   const last = since === null ? null : c.addDays(day, -since);
   const who = last && session && c.isCommon(habit) ? contributions(habit).filter((m) => m.totals.get(last) > 0).map((m) => m.name) : [];
-  const points = c.isCommon(habit) ? habit.effort : 0; // une habitude perso ne compte pas dans le curseur
-  const ago = since === null ? 'Jamais' : since ? `Il y a ${since}\u00a0j` : '';
+  const points = pointsOf(habit);
+  const ago = since === 0 ? '' : sinceText(since);
   const progress = total > 0 && !(habit.goal && total >= habit.goal) ? `${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '';
   const sub = (done ? [ago || 'Fait', who.join(', ')] : [progress, ago]).filter(Boolean).join(' · ');
   const said = since === null ? 'jamais faite' : since ? `dernière fois il y a ${since} jour${since > 1 ? 's' : ''}` : 'faite ce jour';
@@ -803,7 +814,7 @@ function habitTile(habit, day) {
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
         h('span', { class: 'every' }, EVERY_DAYS[habit.period])),
       h('span', { class: `name${habit.name.includes('-') ? ' as-is' : ''}` }, habit.name),
-      points ? h('span', { class: 'points' }, `${points} pt${points > 1 ? 's' : ''}`) : null,
+      points ? h('span', { class: 'points' }, pointsText(points)) : null,
       h('span', { class: 'foot' }, h('span', { class: 'sub' }, sub), effortBars(habit.effort))),
     status ? h('span', { class: `dot ${status.color}` }) : null,
     // L'appui long n'existe ni au clavier ni avec VoiceOver.

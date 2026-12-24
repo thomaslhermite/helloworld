@@ -48,7 +48,7 @@ enregistré ne change plus. La première fois, les soirs passés sont recalculé
 En haut, les **séries** du couple. 🔥 La flamme : jours d'affilée avec au moins 80 % des tâches quotidiennes communes faites ; deux jokers par
 mois civil sauvent chacun un jour manqué. ⚖️ La série 50-50 : soirs d'affilée où le curseur est entre 40 et 60 à 23 h.
 
-Toucher un anneau montre ce qui est fait et ce qui reste à faire ; toucher le curseur, les points de chacun par habitude.
+Toucher un anneau montre ce qui est fait et ce qui reste à faire, avec l'ancienneté, la complexité et la pastille de chaque tâche, en lecture seule ; toucher le curseur, les points de chacun par habitude.
 
 ## Défis
 

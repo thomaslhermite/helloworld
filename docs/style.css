@@ -375,3 +375,5 @@ a { color: var(--accent); }
 .menu-item + .menu-item { border-top: 1px solid var(--line); }
 .menu-item .mark { display: grid; place-items: center; flex: none; width: 24px; font-size: 20px; color: var(--accent); }
 .menu-item .dot { width: 18px; height: 18px; background: none; }
+.worth { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 3px; }
+.worth .points { font-size: 13px; font-weight: 700; white-space: nowrap; }

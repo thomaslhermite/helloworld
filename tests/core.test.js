@@ -475,3 +475,14 @@ test('pastille : anticipe l’échéance d’après les jours écoulés', () => 
   assert.equal(at(w, T({ '2026-03-04': 1, '2026-03-12': 1 }), 9, week), 'ok');
   assert.deepEqual([1, 2, 3].map((n) => at(make('day'), T({ '2026-03-04': 1 }), n, ['2026-03-05'])), ['skip', 'soon', 'late']);
 });
+
+test('modifier un élément commun l’emporte, même si l’horloge de l’autre est en avance', () => {
+  const s = c.emptyState();
+  s.me = 'moi';
+  const ahead = Date.now() + 60000;
+  const h = c.put(s, 'habits', habit({ goal: 1, recurring: true, shared: true, createdDay: '2026-03-01' }));
+  s.shared.skips.x = { id: 'x', habitId: h.id, period: 'day', day: '2026-03-06', on: true, shared: true, deleted: false, updatedAt: ahead, ownerId: 'elle' };
+  c.skip(s, h, '2026-03-06', false);
+  assert.equal(s.skips.x.updatedAt, ahead + 1);
+  assert.equal(c.skipsOf(s, h).size, 0);
+});
