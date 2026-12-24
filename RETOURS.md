@@ -27,3 +27,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 19 | 23/12 | 🎨 | Habitudes | Le contour des tuiles (trait, tirets, double, points) n'indique pas clairement la fréquence. | En ligne |
 | 20 | 23/12 | 💡 | Habitudes | En bas de chaque tuile, le nombre de jours depuis la dernière fois que la tâche a été faite. | En ligne |
 | 21 | 23/12 | 💡 | Habitudes | Afficher sur chaque tuile combien de points vaut la tâche. | En ligne |
+| 22 | 24/12 | 💡 | Habitudes | Pouvoir annuler une tâche pour aujourd'hui (double toucher ?), avec un rond vide comme statut. | À préciser |
