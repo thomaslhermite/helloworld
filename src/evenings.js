@@ -49,3 +49,10 @@ export function missingEvenings(state, last, evening) {
   }
   return out;
 }
+
+// Pas de merci la nuit : entre 22 h et 8 h, il attend 8 h.
+export function afterNight(now) {
+  const day = parisDay(now);
+  if (now < parisAt(day, '08:00')) return parisAt(day, '08:00');
+  return now >= parisAt(day, '22:00') ? parisAt(addDays(day, 1), '08:00') : now;
+}

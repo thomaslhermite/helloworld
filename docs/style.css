@@ -414,3 +414,15 @@ a { color: var(--accent); }
 .month-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; }
 .month-row > .muted { width: 42px; }
 .month-row b { min-width: 44px; text-align: right; white-space: nowrap; }
+.thanks { padding-top: 5px; padding-bottom: 5px; }
+.thanks-row, .thanks-got { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.thanks-row { padding: 9px 0; }
+.thanks-row + .thanks-row { border-top: 1px solid var(--line); }
+.thanks-row strong, .thanks-row .sub, .thanks-got strong, .thanks-got .sub { display: block; }
+.thanks-row .thanks-icon { font-size: 26px; }
+.thanks-got .thanks-icon { font-size: 32px; }
+.thanks-choice { display: flex; flex: none; gap: 5px; }
+.thanks-choice button, .thanks-sent .on { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--track); font-size: 21px; }
+.thanks-choice .on, .thanks-sent .on { background: color-mix(in srgb, var(--c4) 20%, var(--card)); }
+.thanks-sent { display: flex; flex: none; align-items: center; gap: 7px; padding: 0; background: none; }
+@media (max-width: 350px) { .thanks-row { gap: 7px; } .thanks-row .thanks-icon { font-size: 21px; } .thanks-choice { gap: 2px; } }

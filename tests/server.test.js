@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as c from '../docs/core.js';
+import { afterNight } from '../src/evenings.js';
 
 const BASE = 'http://localhost:8799';
 const dir = mkdtempSync(join(tmpdir(), 'habitudes-'));
@@ -284,6 +285,35 @@ test('défis : aller-retour entre les deux, invisibles pour les autres', async (
   assert.deepEqual([points(a, 'A'), points(b, 'B')].map((x) => x.reduce((m, n) => m + n)), [1, 1]);
   const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
   assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('Défi secret'));
+});
+
+test('petit merci : aller-retour, invisible pour les autres', async () => {
+  const [un, deux] = [device(lui), device(elle)];
+  un.state.me = lui.userId; deux.state.me = elle.userId;
+  await un.sync(); await deux.sync();
+  c.put(un.state, 'habits', { ...habit('merci-h'), recurring: true, shared: true, deleted: false });
+  await un.sync(); await deux.sync();
+  c.put(deux.state, 'entries', { id: 'merci-e', habitId: 'merci-h', day: today, value: 1, deleted: false });
+  await deux.sync(); await un.sync();
+  assert.ok(c.toThank(un.state, today, 9).some((x) => x.habit.id === 'merci-h'));
+  c.thank(un.state, 'merci-h', today, '❤️');
+  await un.sync(); await deux.sync();
+  const [x] = c.thanksReceived(deux.state);
+  assert.deepEqual([x.emoji, x.from, x.habit.id, x.day], ['❤️', un.state.shared.members.length && deux.state.shared.members[0].name, 'merci-h', today]);
+  c.closeThanks(deux.state, x.id);
+  await deux.sync(); await un.sync();
+  assert.equal(c.thanksReceived(deux.state).length, 0);
+  assert.equal(c.toThank(un.state, today, 9).find((t) => t.habit.id === 'merci-h').sent.emoji, '❤️');
+  const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
+  assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('merci-'));
+});
+
+test('pas de merci la nuit', () => {
+  const at = (t) => new Date(afterNight(Date.parse(t))).toISOString();
+  assert.equal(at('2026-12-26T18:00:00Z'), '2026-12-26T18:00:00.000Z');
+  assert.equal(at('2026-12-26T21:00:00Z'), '2026-12-27T07:00:00.000Z');
+  assert.equal(at('2026-12-27T03:00:00Z'), '2026-12-27T07:00:00.000Z');
+  assert.equal(at('2026-07-01T20:30:00Z'), '2026-07-02T06:00:00.000Z');
 });
 
 test('repas : chacun son « j’aime »', async () => {

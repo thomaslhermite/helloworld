@@ -439,6 +439,42 @@ const streaks = (today) => {
   const people = c.shares(state, session.name, c.addDays(today, -6), today);
   return { people, flame: c.flame(state, today), balance: c.balanceStreak(state, people, today) };
 };
+// --- Le petit merci ---
+let rethank = null; // le merci envoyé dont on change l'emoji
+function receivedThanks(today) {
+  return c.thanksReceived(state).slice(0, 3).map((x) => h('div', { class: 'card thanks-got' },
+    h('span', { class: 'thanks-icon', 'aria-hidden': 'true' }, x.emoji),
+    h('span', { class: 'grow' }, h('strong', null, `${x.from} vous dit merci`),
+      h('span', { class: 'sub' }, [x.habit?.name, relativeDay(x.day)].filter(Boolean).join(' · '))),
+    h('button', { class: 'icon', 'aria-label': `Fermer le merci de ${x.from}`, 'data-key': `got-${x.id}`, onclick: () => { c.closeThanks(state, x.id); save(); } }, '×')));
+}
+function thanksCard(today) {
+  if (!session || state.shared.members.length !== 1) return [];
+  const list = c.toThank(state, today);
+  if (!list.length) return [];
+  const { name } = state.shared.members[0];
+  return [h('h2', null, `Dire merci à ${name}`), h('div', { class: 'card thanks' }, ...list.map(({ habit, day, sent }) => {
+    const key = `${day}-${habit.id}`;
+    const send = (emoji) => {
+      const before = sent?.emoji;
+      rethank = null;
+      if (emoji === before) return render();
+      c.thank(state, habit.id, day, emoji);
+      save();
+      party(emoji, document.body);
+      toast(before ? 'Emoji changé' : `Merci envoyé à ${name}`, () => { c.thank(state, habit.id, day, before); save(); });
+    };
+    return h('div', { class: 'thanks-row' },
+      h('span', { class: 'thanks-icon', 'aria-hidden': 'true' }, habit.emoji),
+      h('span', { class: 'grow' }, h('strong', null, habit.name), h('span', { class: 'sub' }, relativeDay(day))),
+      sent && rethank !== key
+        ? h('button', { class: 'thanks-sent', 'data-key': `sent-${key}`, 'aria-label': `Merci envoyé : ${sent.emoji}. Changer d’emoji`, onclick: () => { rethank = key; render(); } },
+          h('span', { class: 'on' }, sent.emoji), h('span', { class: 'sub' }, 'Envoyé'))
+        : h('span', { class: 'thanks-choice' }, ...c.THANKS.map((emoji) => h('button', {
+          class: emoji === sent?.emoji && 'on', 'data-key': `thank-${key}-${emoji}`, 'aria-label': `Dire merci ${emoji} pour : ${habit.name}`, onclick: () => send(emoji),
+        }, emoji))));
+  }))];
+}
 function streakLine(today) {
   if (!session || state.shared.members.length !== 1) return null;
   const { flame, balance } = streaks(today);
@@ -487,7 +523,9 @@ function homeScreen() {
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+    ...receivedThanks(today),
     streakLine(today) ?? '',
+    ...thanksCard(today),
     emailCard() ?? '',
     h('h2', null, 'Urgent'),
     ...(urgent.length ? urgent.map((t) => h('div', { class: 'card urgent row' },
@@ -831,7 +869,7 @@ function sharedLine(habit, day) {
 const ownerName = (habit) => state.shared.members.find((m) => m.id === habit.ownerId)?.name ?? 'votre partenaire';
 
 // --- Notifications de ce téléphone ---
-const PUSH_DEFAULTS = { urgent: true, urgentAt: '08:00', cursor: true, cursorAt: '21:00' };
+const PUSH_DEFAULTS = { urgent: true, urgentAt: '08:00', cursor: true, cursorAt: '21:00', thanks: true };
 let push = null; // { user, key, subscription, settings } une fois lu sur le serveur
 let pushError = '';
 let pushTimer;
@@ -900,27 +938,28 @@ function pushCard() {
   if (push.failed) return card(h('button', { class: 'btn', onclick: () => { push = null; redrawPush(); } }, 'Réessayer'));
   if (!push.key) return card(text('Un instant…'));
   if (!push.settings || !push.subscription) {
-    return card(text('Les actions urgentes le matin, le curseur le soir. À activer sur chaque iPhone.'),
+    return card(text('Les actions urgentes le matin, le curseur le soir, et les mercis. À activer sur chaque iPhone.'),
       h('button', { class: 'btn primary', onclick: enablePush }, 'Activer les notifications'));
   }
   const settings = push.settings;
   const choice = (name, title, detail) => {
-    const time = h('input', { type: 'time', value: settings[`${name}At`], 'aria-label': `Heure : ${title}`, onchange: () => {
+    const time = `${name}At` in settings && h('input', { type: 'time', value: settings[`${name}At`], 'aria-label': `Heure : ${title}`, onchange: () => {
       if (!time.value) return void (time.value = settings[`${name}At`]);
       settings[`${name}At`] = time.value.slice(0, 5);
       // La molette de l'iPhone envoie chaque valeur traversée : attendre qu'elle s'arrête.
       clearTimeout(pushTimer);
       pushTimer = setTimeout(() => savePush(settings), 700);
     } });
-    const hour = h('label', { class: 'push-time', hidden: !settings[name] }, h('span', null, 'Heure'), time);
+    const hour = time && h('label', { class: 'push-time', hidden: !settings[name] }, h('span', null, 'Heure'), time);
     return h('div', { class: 'push-row' },
       h('label', { class: 'push-switch' }, h('span', { class: 'grow' }, h('strong', null, title), h('span', { class: 'sub' }, detail)),
-        h('input', { type: 'checkbox', role: 'switch', checked: settings[name], onchange: (e) => { settings[name] = e.target.checked; hour.hidden = !settings[name]; savePush(settings); } })),
-      hour);
+        h('input', { type: 'checkbox', role: 'switch', checked: settings[name], onchange: (e) => { settings[name] = e.target.checked; if (hour) hour.hidden = !settings[name]; savePush(settings); } })),
+      hour || null);
   };
   return card(text('Sur ce téléphone. Chacun règle les siennes.'),
     choice('urgent', 'Actions urgentes', 'Une notification par action, chaque matin'),
     choice('cursor', 'Curseur du jour', 'Le point sur vos 7 derniers jours, chaque soir'),
+    choice('thanks', 'Les mercis', 'Dès que l’autre vous en envoie un, sauf entre 22 h et 8 h'),
     h('button', { class: 'btn', onclick: async (e) => {
       const button = e.currentTarget;
       button.disabled = true;

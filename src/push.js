@@ -83,3 +83,5 @@ export function cursorMessage([a, b]) {
         : `Grosse semaine pour ${(a.points > b.points ? a : b).name}, merci 💛`;
   return { title: `Curseur : ${left}-${100 - left}`, body: `${a.name} ${n(a.points)} point${a.points > 1 ? 's' : ''}, ${b.name} ${n(b.points)}. ${word}`, tag };
 }
+
+export const thanksMessage = (x, from, habit) => ({ title: `${x.emoji} Merci de ${from}`, body: habit, tag: x.id });

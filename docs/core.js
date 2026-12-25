@@ -1,18 +1,18 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks'];
 // Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
-export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips'];
+export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 12;
+const SCHEMA = 13;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -532,6 +532,47 @@ export function due(habit, totals, day, skips = new Set()) {
   return daysBetween(from, day) + (restart && daily ? 1 : 0) >= late ? 'late' : 'soon';
 }
 
+// --- Le petit merci : un emoji pour une tâche commune faite par l'autre ---
+// Sans effet sur les points, la flamme ou les statistiques.
+export const THANKS = ['👏', '❤️', '😘'];
+const thanks = (state) => [...new Set([...Object.keys(state.thanks), ...Object.keys(state.shared.thanks)])]
+  .map((id) => newest(state.thanks[id], state.shared.thanks[id])).filter((x) => !x.deleted);
+// Un seul par tâche et par jour, même depuis deux téléphones : l'identifiant le dit.
+const thanksId = (state, habitId, day) => `merci-${state.me}-${day}-${habitId}`;
+
+// Ce que l'autre a fait aujourd'hui et hier : d'abord ce qui attend un merci, puis les mercis envoyés aujourd'hui.
+export function toThank(state, today, max = 3) {
+  const [other] = state.shared.members;
+  if (!other || !state.me) return [];
+  const sent = new Map(thanks(state).filter((x) => !x.ownerId && x.to === other.id).map((x) => [x.id, x]));
+  const list = [...liveHabits(state), ...sharedHabits(state)].filter(isCommon).flatMap((habit) => {
+    const totals = memberTotals(state, habit).find((m) => m.id === other.id)?.totals;
+    return [today, addDays(today, -1)].filter((day) => totals?.get(day) > 0)
+      .map((day) => ({ habit, day, sent: sent.get(thanksId(state, habit.id, day)) ?? null }));
+  }).filter((x) => !x.sent || dayKey(new Date(x.sent.at)) === today)
+    .sort((a, b) => (a.day === b.day ? b.habit.effort - a.habit.effort : a.day < b.day ? 1 : -1));
+  const kept = new Set([...list.filter((x) => !x.sent), ...list.filter((x) => x.sent)].slice(0, max));
+  return list.filter((x) => kept.has(x)); // sans changer l'ordre : rien ne bouge sous le doigt
+}
+// `emoji` vide : le merci est repris.
+export function thank(state, habitId, day, emoji) {
+  const id = thanksId(state, habitId, day);
+  const old = state.thanks[id];
+  if (!emoji) return void (old && put(state, 'thanks', { id, deleted: true }));
+  put(state, 'thanks', {
+    seen: false, ...state.shared.thanks[id], ...old, id, habitId, day, to: state.shared.members[0].id, emoji,
+    at: old && !old.deleted ? old.at : Date.now(), shared: true, deleted: false,
+  });
+}
+// Les mercis reçus, jusqu'à ce que je les ferme.
+export function thanksReceived(state) {
+  const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
+  return thanks(state).filter((x) => x.to === state.me && names.has(x.ownerId) && !x.seen)
+    .map((x) => ({ ...x, from: names.get(x.ownerId), habit: findHabit(state, x.habitId) ?? null }))
+    .sort((a, b) => b.at - a.at);
+}
+export const closeThanks = (state, id) => editCommon(state, 'thanks', id, { seen: true });
+
 // --- Statistiques d'une tâche ---
 // `people` : [{ name, totals }]. Toutes les dates sont des jours, jusqu'à `today` compris.
 const isDone = (habit, v) => v > 0 && (habit.goal == null || habit.direction === 'max' || v >= habit.goal);
@@ -917,6 +958,14 @@ export function normalize(raw) {
     if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.habitId !== 'string' || !isDay(x.day) || !Object.hasOwn(PERIODS, x.period)) continue;
     out.skips[x.id] = {
       id: x.id, habitId: x.habitId.slice(0, 64), period: x.period, day: x.day, on: !!x.on, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.thanks ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.habitId !== 'string' || typeof x.to !== 'string' || !isDay(x.day) || !THANKS.includes(x.emoji)) continue;
+    out.thanks[x.id] = {
+      id: x.id, habitId: x.habitId.slice(0, 64), day: x.day, to: x.to.slice(0, 64), emoji: x.emoji, at: num(x.at) ? x.at : x.updatedAt,
+      seen: !!x.seen, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
       ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }

@@ -506,3 +506,24 @@ test('statistiques d’une tâche : rythme, partage, suites', () => {
   assert.deepEqual([z.done, z.of, z.row, z.best, z.weeks.map((k) => [k.done, k.of])], [6, 7, 4, 4, [[5, 6], [1, 1]]]);
   assert.equal(c.habitStats(d, [{ name: 'Moi', totals: new Map() }], '2026-12-22').last, null);
 });
+
+test('petit merci : un par tâche et par jour, trois au plus, sans effet sur les points', () => {
+  const today = c.dayKey(), hier = c.addDays(today, -1);
+  const s = { ...c.emptyState(), me: 'moi' };
+  const names = ['a', 'b', 'c', 'd'];
+  for (const [i, id] of names.entries()) s.habits[id] = habit({ id, recurring: true, shared: id !== 'd', effort: [1, 3, 5, 8][i], createdDay: hier });
+  s.shared.members = [{ id: 'elle', name: 'Julie' }];
+  s.shared.totals = [['a', today], ['b', today], ['c', hier], ['a', hier], ['d', today], ['b', c.addDays(today, -2)]].map(([habitId, day]) => ({ habitId, userId: 'elle', day, total: 1 }));
+  const seen = () => c.toThank(s, today).map((x) => [x.habit.id, x.day === today, x.sent?.emoji ?? null]);
+  assert.deepEqual(seen(), [['b', true, null], ['a', true, null], ['c', false, null]]);
+  const points = c.shares(s, 'Moi', hier, today).map((p) => p.points);
+  c.thank(s, 'b', today, '👏'); c.thank(s, 'b', today, '❤️');
+  assert.equal(Object.keys(s.thanks).length, 1);
+  assert.deepEqual(seen(), [['a', true, null], ['c', false, null], ['a', false, null]]); // le suivant prend la place
+  c.thank(s, 'a', hier, '😘');
+  assert.deepEqual(seen(), [['b', true, '❤️'], ['a', true, null], ['c', false, null]]);
+  c.thank(s, 'b', today, undefined);
+  assert.deepEqual(seen()[0], ['b', true, null]);
+  assert.deepEqual(c.shares(s, 'Moi', hier, today).map((p) => p.points), points);
+  assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).thanks, s.thanks);
+});

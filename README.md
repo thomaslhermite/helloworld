@@ -30,7 +30,7 @@ Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ou
 
 La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
-**Notifications**, à activer sur chaque téléphone (iOS 16.4, app installée) : une par action urgente le matin (8 h), le curseur le soir (21 h) ;
+**Notifications**, à activer sur chaque téléphone (iOS 16.4, app installée) : une par action urgente le matin (8 h), le curseur le soir (21 h), et les mercis dès leur envoi (sauf entre 22 h et 8 h) ;
 interrupteurs et heures réglables, heure de Paris. Elles s'arrêtent à la déconnexion. La clé d'envoi est créée par le serveur dans sa base.
 
 ## Accueil
@@ -55,6 +55,11 @@ Toucher un anneau montre ce qui est fait et ce qui reste à faire, avec l'ancien
 Sur l'accueil, une fois les deux comptes reliés. On lance un défi pour une semaine, un mois, un trimestre ou jusqu'à une autre date, avec un maximum de 1 à 8 points ; l'autre répond
 « Je relève » ou « Je relève pas », puis « C'est fait ». La personne qui l'a lancé donne la note, de 0 au maximum : les points comptent
 dans le curseur à partir de ce jour-là. Passé l'échéance, elle peut noter sans attendre. L'application n'envoie pas de notification.
+
+## Le petit merci
+
+Sur l'accueil, pour les tâches communes que l'autre a faites aujourd'hui ou hier (trois au plus) : 👏, ❤️ ou 😘. Un merci par tâche et par jour ;
+l'emoji peut changer, l'autre n'est prévenu qu'une fois, après 15 secondes pour laisser le temps d'annuler. Aucun effet sur les points.
 
 ## Habitudes
 

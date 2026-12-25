@@ -3,13 +3,14 @@
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
 import { COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
-import { lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
-import { cursorMessage, goodEndpoint, newServerKey, send, urgentMessages } from './push.js';
+import { afterNight, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
+import { cursorMessage, goodEndpoint, newServerKey, send, thanksMessage, urgentMessages } from './push.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
 const MAX_BODY = 2_000_000;
 const COUPLE = 2;
+const UNDO = 15000; // le temps d'annuler un merci, ou de changer d'emoji, avant que l'autre soit prévenu
 
 export default {
   async fetch(request, env) {
@@ -67,6 +68,11 @@ export class Store extends DurableObject {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS skips_rev ON skips (user_id, rev);
+      CREATE TABLE IF NOT EXISTS thanks (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS thanks_rev ON thanks (user_id, rev);
+      CREATE TABLE IF NOT EXISTS thanks_push (id TEXT PRIMARY KEY, due INTEGER NOT NULL, sent INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS evenings (
         couple TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL, points REAL NOT NULL, PRIMARY KEY (couple, day, user_id));
       CREATE TABLE IF NOT EXISTS push (
@@ -82,6 +88,9 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     `);
     ctx.storage.transactionSync(() => this.migrate());
+    if (!this.rows("SELECT 1 FROM pragma_table_info('push') WHERE name = 'thanks'").length) {
+      this.sql.exec('ALTER TABLE push ADD COLUMN thanks INTEGER NOT NULL DEFAULT 1');
+    }
     // Sans réveil programmé (première fois), rattraper tout de suite les soirs passés.
     ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now());
@@ -109,7 +118,8 @@ export class Store extends DurableObject {
     const now = Date.now();
     const times = this.rows('SELECT urgent, urgent_at, cursor, cursor_at FROM push')
       .flatMap((p) => [p.urgent && p.urgent_at, p.cursor && p.cursor_at].filter(Boolean));
-    await this.ctx.storage.setAlarm(Math.min(nextEvening(now), ...[...new Set(times)].map((time) => nextTime(now, time))));
+    const thanks = this.rows('SELECT due FROM thanks_push WHERE sent = 0').map((x) => x.due);
+    await this.ctx.storage.setAlarm(Math.min(nextEvening(now), ...thanks, ...[...new Set(times)].map((time) => nextTime(now, time))));
   }
   recordEvenings(couple, evening) {
     const [user] = this.rows('SELECT id, name, couple FROM users WHERE couple = ? ORDER BY id', couple);
@@ -146,7 +156,40 @@ export class Store extends DurableObject {
       if (cursor) this.sql.exec('UPDATE push SET cursor_sent = ? WHERE endpoint = ?', day, p.endpoint);
       work.push(...messages.map((m) => this.notify(p, m)));
     }
+    work.push(...this.thanksDue(now));
     await Promise.all(work);
+  }
+
+  // Un merci tout neuf prévient l'autre une seule fois ; repris à temps, il ne prévient pas.
+  planThanks(t, user, couple) {
+    if (t.deleted) return void this.sql.exec('DELETE FROM thanks_push WHERE id = ? AND sent = 0', t.id);
+    const now = Date.now();
+    if (t.to === user.id || !couple.has(t.to) || t.day < addDays(parisDay(now), -1)) return; // saisi il y a longtemps, hors ligne
+    this.sql.exec('INSERT OR IGNORE INTO thanks_push VALUES (?, ?, 0)', t.id, afterNight(now + UNDO));
+  }
+  // Avance le réveil si besoin, sans jamais repousser celui qui est prévu.
+  async wakeForThanks() {
+    const { due } = this.rows('SELECT MIN(due) AS due FROM thanks_push WHERE sent = 0')[0];
+    if (due === null) return;
+    const planned = await this.ctx.storage.getAlarm();
+    if (planned === null || due < planned) await this.ctx.storage.setAlarm(due);
+  }
+  thanksDue(now) {
+    const work = [];
+    for (const { id } of this.rows('SELECT id FROM thanks_push WHERE sent = 0 AND due <= ?', now)) {
+      this.sql.exec('UPDATE thanks_push SET sent = 1 WHERE id = ?', id);
+      const [row] = this.rows('SELECT thanks.data, users.id, users.name, users.couple FROM thanks JOIN users ON users.id = user_id WHERE thanks.id = ? AND visible = 1', id);
+      const x = row && JSON.parse(row.data);
+      if (!x || x.seen) continue;
+      // Seulement une habitude partagée de ce couple : son nom part dans la notification.
+      const [habit] = this.rows('SELECT data FROM habits WHERE id = ? AND visible = 1 AND user_id IN (SELECT id FROM users WHERE couple = ?)', x.habitId, row.couple);
+      if (!habit) continue;
+      const message = thanksMessage(x, row.name, JSON.parse(habit.data).name);
+      work.push(...this.rows('SELECT push.* FROM push JOIN sessions USING (token) JOIN users ON users.id = user_id WHERE push.thanks = 1 AND users.id = ? AND users.couple = ?', x.to, row.couple)
+        .map((p) => this.notify(p, message)));
+    }
+    this.sql.exec('DELETE FROM thanks_push WHERE sent = 1 AND due < ?', now - 7 * DAY);
+    return work;
   }
   async notify(subscription, message) {
     try {
@@ -174,14 +217,14 @@ export class Store extends DurableObject {
     const key = await this.serverKey(origin);
     const mine = () => this.rows('SELECT * FROM push WHERE endpoint = ? AND token = ?', String(endpoint ?? ''), token)[0];
     if (settings) {
-      const { urgent, urgentAt, cursor, cursorAt } = settings;
+      const { urgent, urgentAt, cursor, cursorAt, thanks = true } = settings;
       if (!goodEndpoint(String(endpoint ?? ''), this.env.PUSH_TEST) || !/^[\w-]{87}$/.test(p256dh) || !/^[\w-]{22}$/.test(auth)
         || ![urgentAt, cursorAt].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return json({ error: 'bad_push' }, 400);
       const now = Date.now(), day = parisDay(now), old = mine();
       // Une heure déjà passée aujourd'hui commence demain ; une heure inchangée garde ce qui a été envoyé.
       const sent = (time, before, was) => (before === time ? was : now >= parisAt(day, time) ? day : '');
-      this.sql.exec('INSERT OR REPLACE INTO push VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', endpoint, token, p256dh, auth,
-        urgent ? 1 : 0, urgentAt, sent(urgentAt, old?.urgent_at, old?.urgent_sent), cursor ? 1 : 0, cursorAt, sent(cursorAt, old?.cursor_at, old?.cursor_sent));
+      this.sql.exec('INSERT OR REPLACE INTO push VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', endpoint, token, p256dh, auth,
+        urgent ? 1 : 0, urgentAt, sent(urgentAt, old?.urgent_at, old?.urgent_sent), cursor ? 1 : 0, cursorAt, sent(cursorAt, old?.cursor_at, old?.cursor_sent), thanks ? 1 : 0);
       await this.schedule();
     }
     const p = mine();
@@ -190,7 +233,7 @@ export class Store extends DurableObject {
       this.failed(`push:${user.id}`);
       if (!p || !await this.notify(p, { title: '50-50 Family', body: 'Les notifications fonctionnent 🎉', tag: 'essai' })) return json({ error: 'push_failed' }, 502);
     }
-    return json({ key: key.publicKey, settings: p ? { urgent: !!p.urgent, urgentAt: p.urgent_at, cursor: !!p.cursor, cursorAt: p.cursor_at } : null });
+    return json({ key: key.publicKey, settings: p ? { urgent: !!p.urgent, urgentAt: p.urgent_at, cursor: !!p.cursor, cursorAt: p.cursor_at, thanks: !!p.thanks } : null });
   }
 
   // Avant les couples, une installation = un foyer. Les comptes existants restent reliés entre eux
@@ -254,7 +297,11 @@ export class Store extends DurableObject {
       return this.deleteAccount(user);
     }
     if (route === 'push') return this.push(user, tokenHash, body, new URL(request.url).origin);
-    if (route === 'sync') return this.sync(user, body);
+    if (route === 'sync') {
+      const reply = this.sync(user, body);
+      if (body.thanks && Object.keys(body.thanks).length) await this.wakeForThanks();
+      return reply;
+    }
     return json({ error: 'not_found' }, 404);
   }
 
@@ -485,6 +532,7 @@ export class Store extends DurableObject {
           if (old && t.updatedAt <= old.updated) continue;
           this.sql.exec(`INSERT OR REPLACE INTO ${table} VALUES (?, ?, ?, ?, ?, ?, ?)`,
             t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at ?? (t.day ? Date.parse(t.day) : 0), JSON.stringify(t));
+          if (table === 'thanks' && author === user.id) this.planThanks(t, user, couple);
         }
       }
       const stamp = this.sharedStamp(user);

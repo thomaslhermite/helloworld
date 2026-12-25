@@ -31,4 +31,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 23 | 24/12 | 💡 | Habitudes | La pastille de couleur anticipe : verte si la tâche vient d'être faite, orange puis rouge quand l'échéance approche (hebdo : 5 puis 6 jours). Statistiques de l'accueil inchangées. | En ligne |
 | 24 | 25/12 | 💡 | Accueil | Dans le détail d'un anneau, voir l'ancienneté, la complexité et la pastille de chaque habitude, en lecture seule. | En ligne |
 | 25 | 25/12 | 💡 | Habitudes | Des écrans de statistiques propres à chaque habitude. | En ligne |
-| 26 | 25/12 | 💡 | Habitudes | Le petit merci : remercier l'autre pour une tâche faite, avec un emoji reçu en notification. | Visuels proposés |
+| 26 | 25/12 | 💡 | Habitudes | Le petit merci : remercier l'autre pour une tâche faite, avec un emoji reçu en notification. | Développé, à publier |
