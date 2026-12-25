@@ -377,3 +377,40 @@ a { color: var(--accent); }
 .menu-item .dot { width: 18px; height: 18px; background: none; }
 .worth { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 3px; }
 .worth .points { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.menu-item .mark svg { width: 22px; height: 22px; }
+.segments { display: flex; gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 12px; background: var(--track); }
+.segments button { flex: 1; min-height: 44px; padding: 0; border: 0; border-radius: 9px; background: none; font-size: 15px; font-weight: 600; color: var(--muted); }
+.segments [aria-current] { background: var(--card); color: var(--ink); }
+.hero { display: block; font-size: 27px; line-height: 1.2; }
+.who-0 { background: var(--c4); color: var(--on-accent); }
+.who-1 { background: var(--c5); color: var(--on-accent); }
+.people-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; font-size: 14px; }
+.people-legend span { display: flex; align-items: center; gap: 6px; }
+.people-legend i { width: 12px; height: 12px; border-radius: 4px; }
+.heat { display: grid; grid-auto-flow: column; grid-template-rows: 18px repeat(7, auto); grid-template-columns: 14px; grid-auto-columns: minmax(0, 1fr); gap: 3px; margin-top: 10px; }
+.tick { align-self: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.heat > .tick { width: 0; }
+.cell { display: grid; place-items: center; aspect-ratio: 1; border-radius: 5px; background: var(--track); font-size: 11px; font-weight: 700; overflow: hidden; }
+.cell.who-0 { background: var(--c4); } .cell.who-1 { background: var(--c5); }
+.cell.mine { background: var(--accent); color: var(--on-accent); }
+.cell.both { background: linear-gradient(135deg, var(--c4) 50%, var(--c5) 50%); color: var(--on-accent); }
+.cell.future { background: none; }
+.cell.today { outline: 2px solid var(--ink); outline-offset: -1px; }
+.year { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+.year > div { min-height: 62px; padding: 7px 4px; border-radius: 10px; background: var(--bg); text-align: center; font-size: 13px; }
+.year .marks { display: flex; justify-content: center; gap: 2px; margin-top: 4px; }
+.year .cell { width: 22px; }
+.year .none { color: var(--muted); }
+.weekdays { display: flex; gap: 2px; margin-top: 10px; }
+.weekdays > span { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; font-size: 13px; }
+.weekdays i { width: 18px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.weekdays .muted { align-self: stretch; margin-top: 0; padding-top: 5px; border-top: 1px solid var(--line); text-align: center; }
+.versus { display: flex; justify-content: space-between; gap: 10px; margin: 10px 0; }
+.versus b { font-size: 23px; }
+.versus .sub { display: block; }
+.versus > :last-child { text-align: right; }
+.split { display: flex; flex: 1; gap: 2px; height: 16px; }
+.split i { border-radius: 4px; }
+.month-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; }
+.month-row > .muted { width: 42px; }
+.month-row b { min-width: 44px; text-align: right; white-space: nowrap; }

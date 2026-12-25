@@ -179,6 +179,7 @@ const DRAWINGS = {
   habits: ['M4.500 10.500A7.800 7.800 0 0 1 18.600 7.500', 'M19 3.800v4h-4', 'M19.500 13.500A7.800 7.800 0 0 1 5.400 16.500', 'M5 20.200v-4h4', 'm9.300 12.200 2 2 3.600-4'],
   meals: ['M7 3.500v17M4 3.500v4.500a3 3 0 0 0 6 0V3.500', 'M17 20.500v-17c-2.300 1-3.500 3.700-3.500 7.500v2H17'],
   anecdotes: ['M12 4c5 0 8.500 2.800 8.500 6.600S17 17.200 12 17.200c-.8 0-1.600-.1-2.300-.2L5 20.500l1.200-5C4.500 14.300 3.500 12.600 3.500 10.600 3.500 6.800 7 4 12 4Z', 'M8.300 10.700h.01M12 10.700h.01M15.700 10.700h.01'],
+  stats: ['M5 20v-7M12 20V5M19 20v-11'],
   search: ['M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13Z', 'M15.300 15.300 20.500 20.500'],
   todos: ['m4 6.500 1.500 1.500L8 5.200M4 12.500 5.500 14 8 11.200M4 18.500 5.500 20 8 17.200', 'M11.500 7H20M11.500 13H20M11.500 19H20'],
 };
@@ -769,6 +770,7 @@ function habitMenu(habit, day, held) {
         toast(`${habit.name} : ${notNow.toLowerCase()}`, () => skip(false));
       }) : null,
       status === 'skip' ? item('↺', 'Remettre à faire', () => changing(habit, day, () => skip(false))) : null,
+      item(drawing('stats'), 'Statistiques', () => openStats(habit.id)),
       item('›', 'Détail et réglages', () => openHabit(habit.id, day))));
 }
 
@@ -1228,15 +1230,16 @@ function openHabit(id, day) {
         field('Jour', h('input', { name: 'day', type: 'date', max: today, value: day }))),
       error,
       h('button', { class: 'btn primary' }, 'Ajouter')),
-    h('h2', null, common ? 'Notre fréquence' : others.length ? 'Ma fréquence' : 'Fréquence'),
+    // Les tâches ont leurs statistiques à part ; le suivi personnel garde les siennes ici.
+    ...(habit.recurring ? [] : [h('h2', null, others.length ? 'Ma fréquence' : 'Fréquence'),
     h('div', { class: 'stats' },
       stat(amount(habit, s.total7), 'sur 7 jours'),
       stat(amount(habit, s.perDay), s.span === 1 ? 'en moyenne par jour' : `par jour en moyenne (${s.span} j)`),
       stat(`${s.active} / ${s.span}`, 'jours avec saisie'),
       s.streak == null ? stat(lastText, 'dernière saisie') : stat(plural(s.streak, c.PERIODS[habit.period]), 'd’affilée dans l’objectif')),
     h('h2', null, { day: '14 derniers jours', week: '12 dernières semaines', month: '12 derniers mois', quarter: '12 derniers trimestres' }[habit.period]),
-    h('div', null, ...chart(habit, totals, today)),
-    ...(others.length ? [h('h2', null, 'Mon/ma partenaire'), h('div', { class: 'stats' }, ...others.map((m) => {
+    h('div', null, ...chart(habit, totals, today))]),
+    ...(others.length && !habit.recurring ? [h('h2', null, 'Mon/ma partenaire'), h('div', { class: 'stats' }, ...others.map((m) => {
       const o = c.stats(habit, m.totals, today);
       return h('div', { class: 'stat' }, h('b', null, m.name),
         h('span', { class: 'muted' }, `${progressText(common ? { ...habit, goal: null } : habit, c.periodTotal(habit, m.totals, today))}, ${fmt(o.total7)} sur 7 jours`));
@@ -1256,26 +1259,159 @@ function openHabit(id, day) {
 
 function chart(habit, totals, today) {
   const rows = c.history(habit, totals, today);
-  const top = Math.max(1e-9, habit.goal ?? 0, ...rows.map((r) => r.total)) * 1.05;
   const label = (r) => habit.period === 'day' ? relativeDay(r.start)
     : habit.period === 'week' ? `Du ${short(r.start)} au ${short(r.end)}`
       : habit.period === 'quarter' ? `De ${dateText(r.start, { month: 'long' })} à ${dateText(r.end, { month: 'long', year: 'numeric' })}`
         : dateText(r.start, { month: 'long', year: 'numeric' });
-  const text = (r) => `${label(r)} : ${amount(habit, r.total)}`;
+  return bars(rows.map((r) => ({ value: r.total, text: `${label(r)} : ${amount(habit, r.total)}`, axis: short(r.start) })), habit.goal, `objectif : ${fmt(habit.goal ?? 0)}`);
+}
+// Des colonnes à toucher pour lire leur valeur. `rows` : { value, text, axis }.
+function bars(rows, goal, goalLabel) {
+  const top = Math.max(1e-9, goal ?? 0, ...rows.map((r) => r.value)) * 1.05;
   const readout = h('p', { class: 'readout muted' });
-  const bars = rows.map((r) => h('button', {
-    type: 'button', 'aria-label': text(r), onclick: () => pick(r), onpointerenter: () => pick(r), onfocus: () => pick(r),
-  }, h('i', { style: { height: `${(r.total / top) * 100}%` } })));
+  const columns = rows.map((r) => h('button', {
+    type: 'button', 'aria-label': r.text, onclick: () => pick(r), onpointerenter: () => pick(r), onfocus: () => pick(r),
+  }, h('i', { style: { height: `${(r.value / top) * 100}%` } })));
   const pick = (r) => {
-    readout.textContent = text(r);
-    bars.forEach((b, i) => b.setAttribute('aria-pressed', rows[i] === r));
+    readout.textContent = r.text;
+    columns.forEach((b, i) => b.setAttribute('aria-pressed', rows[i] === r));
   };
   pick(rows.at(-1));
   return [readout,
-    h('div', { class: 'chart' }, ...bars, habit.goal ? h('span', { class: 'goal', style: { bottom: `${(habit.goal / top) * 100}%` } }) : null),
-    h('div', { class: 'axis' }, h('span', null, short(rows[0].start)),
-      habit.goal ? h('span', null, `- - objectif : ${fmt(habit.goal)}`) : null,
-      h('span', null, short(rows.at(-1).start)))];
+    h('div', { class: 'chart' }, ...columns, goal ? h('span', { class: 'goal', style: { bottom: `${(goal / top) * 100}%` } }) : null),
+    h('div', { class: 'axis' }, h('span', null, rows[0].axis),
+      goal ? h('span', null, `- - ${goalLabel}`) : null,
+      h('span', null, rows.at(-1).axis))];
+}
+
+// --- Statistiques d'une tâche : son rythme, son calendrier, et qui la fait ---
+const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const statTile = (value, label) => h('div', { class: 'stat' }, h('b', null, value), h('span', { class: 'muted' }, label));
+const statCard = (title, ...content) => h('div', { class: 'card' }, h('strong', null, title), ...content);
+
+function openStats(id, tab = 'rhythm') {
+  const habit = c.findHabit(state, id);
+  if (!habit) return sheet.close();
+  const today = c.dayKey();
+  const pair = !!session && c.isCommon(habit) && state.shared.members.length === 1;
+  // Même ordre, donc mêmes couleurs, que le curseur de l'accueil.
+  const people = [{ name: session?.name ?? 'Vous', totals: c.dayTotals(state, id) }, ...(pair ? c.memberTotals(state, habit) : [])]
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  if (pair && people.length < 2) people.push({ name: state.shared.members[0].name, totals: new Map() });
+  people.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const data = c.habitStats(habit, people, today, c.skipsOf(state, habit));
+  const tabs = { rhythm: 'Rythme', calendar: 'Calendrier', ...(pair && { pair: 'À deux' }) };
+  openSheet(`${habit.emoji} ${habit.name}`.trim(),
+    h('nav', { class: 'segments', 'aria-label': 'Statistiques' }, ...Object.entries(tabs).map(([key, name]) => h('button', {
+      'aria-current': key === tab && 'true', onclick: () => { openStats(id, key); sheet.querySelector('.segments [aria-current]').focus(); },
+    }, name))),
+    ...{ rhythm: rhythmStats, calendar: calendarStats, pair: pairStats }[tab](habit, data, people, today));
+}
+
+const sinceLast = (data, today) => statTile(sinceText(data.last && c.daysBetween(data.last, today)).replace(/^Il y a 0.*/, 'Aujourd’hui'), 'la dernière fois');
+const tooFew = () => h('div', { class: 'card empty' }, h('p', { class: 'muted' }, 'Pas encore assez de recul : ces chiffres apparaîtront quand la tâche aura été faite 3 fois.'));
+
+function rhythmStats(habit, data, people, today) {
+  if (data.days.length < 3) return [tooFew()];
+  const hero = (value, label) => h('div', { class: 'card' }, h('strong', { class: 'hero' }, value), h('span', { class: 'sub' }, label));
+  if (data.daily) {
+    const mean = Math.round((data.done / data.of) * 7);
+    return [
+      hero(`${plural(mean, 'jour')} sur 7`, 'en moyenne · 12 dernières semaines au plus'),
+      statCard('Jours réussis par semaine', ...bars(data.weeks.map((w) => ({
+        value: w.done, axis: short(w.start), text: `Semaine du ${short(w.start)} : ${w.done} sur ${w.of}`,
+      })), 7, '7 jours')),
+      h('div', { class: 'stats' }, statTile(`${data.done} sur ${data.of}`, 'jours réussis'), sinceLast(data, today),
+        statTile(plural(data.row, 'jour'), 'd’affilée en ce moment'), statTile(plural(data.best, 'jour'), 'd’affilée, votre record')),
+    ];
+  }
+  const planned = data.every && `prévu : ${fmt(data.every)} jours`;
+  const longest = Math.max(...data.gaps.map((g) => g.days));
+  const mean = Math.round(data.average);
+  return [
+    hero(mean === 1 ? 'Tous les jours' : `Tous les ${mean} jours`, ['en moyenne', planned].filter(Boolean).join(' · ')),
+    statCard('Jours entre deux fois', ...bars(data.gaps.map((g) => ({
+      value: g.days, axis: short(g.to), text: `Le ${short(g.to)} : après ${plural(g.days, 'jour')}`,
+    })), data.every, planned),
+      data.gaps.some((g) => g.skipped) ? h('p', { class: 'muted legend' }, 'Sans les périodes « pas nécessaires ».') : null),
+    h('div', { class: 'stats' },
+      data.every ? statTile(`${data.gaps.filter((g) => g.ok).length} sur ${data.gaps.length}`, 'fois à temps') : null,
+      statTile(plural(longest, 'jour'), 'la plus longue attente'), sinceLast(data, today),
+      data.next ? statTile(dateText(data.next, { weekday: 'short', day: 'numeric', month: 'short' }), data.next < today ? 'était à refaire avant' : 'à refaire avant') : null),
+  ];
+}
+
+// Une lettre par personne ; deux si elles ont la même initiale.
+function initials(people) {
+  const cut = (n) => people.map((p) => p.name.slice(0, n));
+  return people.length > 1 && new Set(cut(1)).size < 2 ? cut(2) : cut(1);
+}
+const peopleLegend = (people, both) => (people.length > 1
+  ? h('p', { class: 'people-legend' }, ...people.map((p, i) => h('span', null, h('i', { class: `who-${i}` }), p.name)),
+    both ? h('span', null, h('i', { class: 'cell both' }), 'Tous les deux') : null) : null);
+
+function calendarStats(habit, data, people, today) {
+  const marks = initials(people);
+  const by = (day) => people.flatMap((p, i) => (p.totals.get(day) > 0 ? [i] : []));
+  const kind = (list) => (!list.length ? '' : people.length === 1 ? 'mine' : list.length > 1 ? 'both' : `who-${list[0]}`);
+  const top = Math.max(...data.weekdays);
+  const often = WEEKDAYS.filter((_, i) => data.weekdays[i] === top);
+  let grid;
+  if (habit.period === 'day' || habit.period === 'week') {
+    const start = c.addDays(c.periodStart(today, 'week'), -84);
+    const cells = [];
+    let month = '';
+    for (let w = 0; w < 13; w++) {
+      const monday = c.addDays(start, w * 7);
+      const name = dateText(monday, { month: 'short' });
+      // Pas deux noms de mois collés : le premier est omis s'il ne dure qu'une semaine ou deux.
+      const soon = w === 0 && dateText(c.addDays(monday, 14), { month: 'short' }) !== name;
+      cells.push(h('span', { class: 'tick' }, name !== month && !soon && w < 12 ? name : ''));
+      month = soon ? '' : name;
+      for (let d = 0; d < 7; d++) {
+        const day = c.addDays(monday, d);
+        const list = day <= today ? by(day) : [];
+        cells.push(h('span', { class: `cell ${kind(list)}${day > today ? ' future' : ''}${day === today ? ' today' : ''}` },
+          people.length > 1 && list.length === 1 ? marks[list[0]] : list.length > 1 ? '2' : ''));
+      }
+    }
+    const recent = data.days.filter((d) => d >= start).length;
+    grid = h('div', { class: 'heat', role: 'img', 'aria-label': `Faite ${plural(recent, 'jour')} sur les 13 dernières semaines. La liste est dans « Détail et réglages ».` },
+      h('span'), ...['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => h('span', { class: 'tick' }, x)), ...cells);
+  } else {
+    grid = h('div', { class: 'year' }, ...data.months.map((m) => {
+      const days = data.days.filter((d) => c.periodStart(d, 'month') === m.start);
+      return h('div', { class: days.length ? '' : 'none' }, h('span', { class: 'muted' }, dateText(m.start, { month: 'short' })),
+        h('span', { class: 'marks' }, ...(days.length ? days.slice(-3).map((d) => h('span', { class: `cell ${kind(by(d))}`, role: 'img', 'aria-label': `${short(d)}, ${by(d).map((i) => people[i].name).join(' et ')}` }, String(c.parseDay(d).getDate()))) : ['–'])));
+    }));
+  }
+  return [
+    statCard(habit.period === 'day' || habit.period === 'week' ? '3 derniers mois' : '12 derniers mois', grid,
+      peopleLegend(people, data.days.some((d) => by(d).length > 1))),
+    data.days.length >= 3 ? statCard('Jours préférés',
+      h('span', { class: 'sub' }, often.length === 1 ? `Le plus souvent le ${often[0]}` : 'Pas de jour qui se détache'),
+      h('div', { class: 'weekdays' }, ...data.weekdays.map((n, i) => h('span', { role: 'img', 'aria-label': `${WEEKDAYS[i]} : ${n} fois` },
+        h('b', null, n || ''), h('i', { style: { height: `${(n / top) * 60}px` } }), h('span', { class: 'muted' }, WEEKDAYS[i][0].toUpperCase()))))) : null,
+  ];
+}
+
+function pairStats(habit, data, people, today) {
+  const sum = data.counts[0] + data.counts[1];
+  const title = data.months.length === 3 ? '3 derniers mois' : '12 derniers mois';
+  if (!sum) return [h('div', { class: 'card empty' }, h('p', { class: 'muted' }, `Personne ne l’a faite sur les ${title}.`))];
+  const top = Math.max(...data.months.map((m) => m.counts[0] + m.counts[1]));
+  const split = (counts, whole) => h('span', { class: 'split', 'aria-hidden': 'true' }, ...counts.map((n, i) => (n ? h('i', { class: `who-${i}`, style: { width: `${(n / whole) * 100}%` } }) : null)));
+  const last = people.filter((p) => p.totals.get(data.last) > 0).map((p) => p.name).join(' et ');
+  const since = c.daysBetween(data.last, today);
+  return [
+    statCard(title, h('div', { class: 'versus' }, ...people.map((p, i) => h('span', null, h('b', null, `${data.counts[i]} fois`),
+      h('span', { class: 'sub' }, `${p.name} · ${pts(data.counts[i] * habit.effort)}`)))), split(data.counts, sum)),
+    statCard('Mois par mois', ...data.months.filter((m) => data.months.length === 3 || m.counts[0] + m.counts[1]).map((m) => h('div', { class: 'month-row' },
+      h('span', { class: 'muted' }, dateText(m.start, { month: 'short' })), split(m.counts, top),
+      h('b', { 'aria-label': people.map((p, i) => `${p.name} ${m.counts[i]} fois`).join(', ') }, `${m.counts[0]} – ${m.counts[1]}`))), peopleLegend(people)),
+    h('div', { class: 'stats' }, statTile(last, since ? `la dernière fois, il y a ${since}\u00a0j` : 'la dernière fois, aujourd’hui'),
+      data.run?.n > 1 ? statTile(`${people[data.run.who].name}, ${data.run.n} fois`, 'la plus longue suite') : null),
+  ];
 }
 
 // --- Anecdotes et tâches : même saisie, mêmes cartes à balayer ---

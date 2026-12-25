@@ -30,4 +30,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 22 | 24/12 | 💡 | Habitudes | Pouvoir annuler une tâche pour aujourd'hui (double toucher ?), avec un rond vide comme statut. | En ligne |
 | 23 | 24/12 | 💡 | Habitudes | La pastille de couleur anticipe : verte si la tâche vient d'être faite, orange puis rouge quand l'échéance approche (hebdo : 5 puis 6 jours). Statistiques de l'accueil inchangées. | En ligne |
 | 24 | 25/12 | 💡 | Accueil | Dans le détail d'un anneau, voir l'ancienneté, la complexité et la pastille de chaque habitude, en lecture seule. | En ligne |
-| 25 | 25/12 | 💡 | Habitudes | Des écrans de statistiques propres à chaque habitude. | Visuels proposés |
+| 25 | 25/12 | 💡 | Habitudes | Des écrans de statistiques propres à chaque habitude. | Développé, à publier |

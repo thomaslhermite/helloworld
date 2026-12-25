@@ -532,6 +532,86 @@ export function due(habit, totals, day, skips = new Set()) {
   return daysBetween(from, day) + (restart && daily ? 1 : 0) >= late ? 'late' : 'soon';
 }
 
+// --- Statistiques d'une tâche ---
+// `people` : [{ name, totals }]. Toutes les dates sont des jours, jusqu'à `today` compris.
+const isDone = (habit, v) => v > 0 && (habit.goal == null || habit.direction === 'max' || v >= habit.goal);
+export function habitStats(habit, people, today, skips = new Set()) {
+  const totals = new Map();
+  for (const p of people) for (const [day, v] of p.totals) if (v > 0 && day <= today) totals.set(day, round((totals.get(day) ?? 0) + v));
+  const days = [...totals.keys()].sort();
+  const daily = habit.period === 'day';
+  const out = { days, daily, last: days.at(-1) ?? null, months: [], weekdays: Array(7).fill(0), counts: people.map(() => 0), run: null };
+
+  for (const day of days) out.weekdays[(parseDay(day).getDay() + 6) % 7] += 1;
+
+  // Le partage, par mois civil : 3 mois, ou 12 pour ce qui se fait rarement.
+  const times = (v) => (v > 0 ? Math.max(1, Math.round(v / habit.step)) : 0);
+  let start = periodStart(today, 'month');
+  for (let i = daily || habit.period === 'week' ? 3 : 12; i > 0; i--) {
+    out.months.unshift({ start, counts: people.map(() => 0) });
+    start = periodStart(addDays(start, -1), 'month');
+  }
+  people.forEach((p, i) => {
+    for (const [day, v] of p.totals) {
+      const month = day <= today && out.months.find((m) => m.start === periodStart(day, 'month'));
+      if (month) { month.counts[i] += times(v); out.counts[i] += times(v); }
+    }
+  });
+  // La plus longue suite de fois par la même personne ; un jour fait par les deux l'interrompt.
+  let who = -1, n = 0;
+  for (const day of days) {
+    const by = people.flatMap((p, i) => (p.totals.get(day) > 0 ? [i] : []));
+    n = by.length === 1 ? (by[0] === who ? n + 1 : 1) : 0;
+    who = by.length === 1 ? by[0] : -1;
+    if (n > (out.run?.n ?? 0)) out.run = { who, n };
+  }
+
+  if (daily) {
+    // Jours réussis par semaine ; un jour pas nécessaire et pas fait ne compte pas.
+    const first = firstDay(habit, totals);
+    const monday = periodStart(today, 'week');
+    out.weeks = Array.from({ length: 12 }, (_, i) => ({ start: addDays(monday, (i - 11) * 7), done: 0, of: 0 }));
+    let row = 0;
+    out.best = 0;
+    for (let day = first; day <= today; day = addDays(day, 1)) {
+      const ok = isDone(habit, totals.get(day) ?? 0);
+      const known = ok || (!skips.has(day) && day !== today); // la journée en cours n'est pas encore manquée
+      if (!known) continue;
+      row = ok ? row + 1 : 0;
+      out.best = Math.max(out.best, row);
+      const week = out.weeks.find((w) => w.start === periodStart(day, 'week'));
+      if (week) { week.of += 1; week.done += ok ? 1 : 0; }
+    }
+    out.row = row;
+    out.weeks = out.weeks.filter((w) => w.of);
+    out.done = out.weeks.reduce((a, w) => a + w.done, 0);
+    out.of = out.weeks.reduce((a, w) => a + w.of, 0);
+    return out;
+  }
+
+  // Jours entre deux fois, sans ceux des périodes pas nécessaires.
+  const often = habit.goal && habit.direction !== 'max' ? Math.max(1, Math.round(habit.goal / habit.step)) : null;
+  out.every = often && DAYS[habit.period] / often;
+  const limit = often && { week: 7, month: 31, quarter: 92 }[habit.period] / often;
+  out.gaps = days.slice(1).map((to, i) => {
+    const from = days[i];
+    let off = 0;
+    for (const s of skips) {
+      const end = periodEnd(s, habit.period);
+      if (s > from && end < to) off += daysBetween(s, end) + 1;
+    }
+    const length = Math.max(1, daysBetween(from, to) - off);
+    return { from, to, days: length, skipped: off > 0, ok: limit == null || length <= limit };
+  }).slice(-12);
+  out.average = out.gaps.length ? out.gaps.reduce((a, g) => a + g.days, 0) / out.gaps.length : null;
+  if (often && out.last) {
+    let from = out.last;
+    for (const s of skips) { const back = addDays(periodEnd(s, habit.period), 1); if (back > from) from = back; }
+    out.next = addDays(from, Math.floor(out.every));
+  }
+  return out;
+}
+
 export function progress(state, today, totalsOf = countedTotals) {
   const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
   return Object.entries(GAUGES).map(([period, days]) => {

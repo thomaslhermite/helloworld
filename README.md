@@ -62,7 +62,7 @@ L'onglet **Habitudes** sert à tout : **+** et **−** pour saisir, **Nouvelle h
 Un point de couleur indique où en est l'objectif : **vert** c'est fait, **orange** à faire sur la période en cours,
 **rouge** la période précédente a été manquée et ce n'est toujours pas fait (ou le maximum est dépassé).
 Les habitudes récurrentes sont des tuiles : **toucher** note l'habitude, un **appui long** ouvre un menu : c'est fait, pas
-nécessaire (aujourd'hui, cette semaine…), détail et réglages
+nécessaire (aujourd'hui, cette semaine…), statistiques (rythme, calendrier, à deux), détail et réglages
 (toucher une tuile déjà faite ne fait rien, pour ne pas la compter deux fois).
 L'étiquette donne la fréquence (1, 7, 30 ou 90 jours) ; en bas, les jours écoulés depuis la dernière fois, par l'un ou l'autre,
 et les points que vaut la tâche dans le curseur (rien pour une habitude perso).

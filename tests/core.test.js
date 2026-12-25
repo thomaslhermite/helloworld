@@ -486,3 +486,23 @@ test('modifier un élément commun l’emporte, même si l’horloge de l’autr
   assert.equal(s.skips.x.updatedAt, ahead + 1);
   assert.equal(c.skipsOf(s, h).size, 0);
 });
+
+test('statistiques d’une tâche : rythme, partage, suites', () => {
+  const list = (...days) => new Map(days.map((d) => [`2026-${d}`, 1]));
+  const w = habit({ goal: 1, period: 'week', recurring: true, createdDay: '2026-09-28' });
+  const julie = list('09-28', '10-12', '10-18', '11-03', '11-15', '12-01', '12-08', '12-20'), thomas = list('10-04', '10-25', '11-10', '11-22', '12-13');
+  const people = [{ name: 'Julie', totals: julie }, { name: 'Thomas', totals: thomas }];
+  const x = c.habitStats(w, people, '2026-12-25');
+  assert.deepEqual(x.gaps.map((g) => g.days), [6, 8, 6, 7, 9, 7, 5, 7, 9, 7, 5, 7]);
+  assert.deepEqual([Math.round(x.average), x.gaps.filter((g) => g.ok).length, x.next, x.last], [7, 9, '2026-12-27', '2026-12-20']);
+  assert.deepEqual(x.months.map((m) => m.counts), [[2, 2], [2, 2], [3, 1]]);
+  assert.deepEqual([x.counts, x.weekdays, x.run], [[7, 5], [2, 4, 0, 0, 0, 0, 7], { who: 0, n: 2 }]);
+  // une semaine pas nécessaire ne compte pas dans l'attente, et repousse l'échéance
+  const y = c.habitStats(w, [{ name: 'Moi', totals: list('10-04', '10-18') }], '2026-10-20', new Set(['2026-10-05', '2026-10-19']));
+  assert.deepEqual([y.gaps[0].days, y.gaps[0].ok, y.next], [7, true, '2026-11-02']);
+  // quotidien : la journée en cours n'est pas manquée, un jour pas nécessaire est neutre
+  const d = habit({ goal: 1, recurring: true, createdDay: '2026-12-14' });
+  const z = c.habitStats(d, [{ name: 'Moi', totals: list('12-14', '12-15', '12-17', '12-18', '12-19', '12-21') }], '2026-12-22', new Set(['2026-12-20']));
+  assert.deepEqual([z.done, z.of, z.row, z.best, z.weeks.map((k) => [k.done, k.of])], [6, 7, 4, 4, [[5, 6], [1, 1]]]);
+  assert.equal(c.habitStats(d, [{ name: 'Moi', totals: new Map() }], '2026-12-22').last, null);
+});
