@@ -5,6 +5,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
 import { afterNight, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
 import { cursorMessage, goodEndpoint, newServerKey, send, thanksMessage, urgentMessages } from './push.js';
+import { ASK_DAYS, BACKUP_DAYS, erased, inHistory, wipeMessages } from './wipe.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
@@ -73,6 +74,9 @@ export class Store extends DurableObject {
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS thanks_rev ON thanks (user_id, rev);
       CREATE TABLE IF NOT EXISTS thanks_push (id TEXT PRIMARY KEY, due INTEGER NOT NULL, sent INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS wipe_asks (couple TEXT PRIMARY KEY, id TEXT NOT NULL, user_id TEXT NOT NULL, until INTEGER NOT NULL, refused INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS wipes (id INTEGER PRIMARY KEY AUTOINCREMENT, couple TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS wipe_backup (wipe INTEGER NOT NULL, user_id TEXT NOT NULL, tbl TEXT NOT NULL, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS evenings (
         couple TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL, points REAL NOT NULL, PRIMARY KEY (couple, day, user_id));
       CREATE TABLE IF NOT EXISTS push (
@@ -91,6 +95,8 @@ export class Store extends DurableObject {
     if (!this.rows("SELECT 1 FROM pragma_table_info('push') WHERE name = 'thanks'").length) {
       this.sql.exec('ALTER TABLE push ADD COLUMN thanks INTEGER NOT NULL DEFAULT 1');
     }
+    // Récupérer un historique effacé : publier une fois avec `--var RESTORE_WIPE:<numéro affiché dans les réglages>`.
+    if (env.RESTORE_WIPE) ctx.storage.transactionSync(() => this.restoreWipe(Number(env.RESTORE_WIPE)));
     // Sans réveil programmé (première fois), rattraper tout de suite les soirs passés.
     ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now());
@@ -107,6 +113,7 @@ export class Store extends DurableObject {
         console.error('soir non enregistré', e); // les autres couples ne doivent pas en pâtir
       }
     }
+    this.sql.exec('DELETE FROM wipe_backup WHERE wipe IN (SELECT id FROM wipes WHERE until < ?)', Date.now());
     try {
       await this.notifyAll(Date.now());
     } catch (e) {
@@ -202,6 +209,9 @@ export class Store extends DurableObject {
       return false;
     }
   }
+  notifyUser(id, message) {
+    return Promise.all(this.rows('SELECT push.* FROM push JOIN sessions USING (token) WHERE user_id = ? AND expires > ?', id, Date.now()).map((p) => this.notify(p, message)));
+  }
   serverKey(origin) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const [row] = this.rows("SELECT value FROM meta WHERE key = 'push'");
@@ -296,6 +306,7 @@ export class Store extends DurableObject {
       if (route === 'recovery') return json({ recovery: await this.newRecovery(user.id) });
       return this.deleteAccount(user);
     }
+    if (route === 'wipe') return this.wipe(user, body);
     if (route === 'push') return this.push(user, tokenHash, body, new URL(request.url).origin);
     if (route === 'sync') {
       const reply = this.sync(user, body);
@@ -417,6 +428,8 @@ export class Store extends DurableObject {
       this.sql.exec('DELETE FROM users WHERE id = ?', user.id);
       this.sql.exec('DELETE FROM invites WHERE couple = ?', user.couple);
       this.sql.exec('DELETE FROM evenings WHERE couple = ?', user.couple);
+      this.sql.exec('DELETE FROM wipe_asks WHERE couple = ?', user.couple);
+      this.sql.exec('DELETE FROM wipe_backup WHERE user_id = ?', user.id);
       // Le droit d'inviter d'autres couples ne doit pas disparaître avec son dernier titulaire.
       if (user.admin && !this.rows('SELECT 1 FROM users WHERE admin = 1').length) {
         this.sql.exec('UPDATE users SET admin = 1 WHERE couple = ?', user.couple);
@@ -475,11 +488,107 @@ export class Store extends DurableObject {
   // Chacun garde ce qu'il a créé et ne voit plus rien de l'autre. La courbe commune disparaît.
   unlink(user) {
     this.sql.exec('DELETE FROM evenings WHERE couple = ?', user.couple);
+    this.sql.exec('DELETE FROM wipe_asks WHERE couple = ?', user.couple);
     this.sql.exec('UPDATE users SET couple = ? WHERE id = ?', crypto.randomUUID(), user.id);
     return json({ ok: true });
   }
 
+  // --- Remise à zéro de l'historique : l'un demande, l'autre accepte ou refuse ---
+
+  async wipe(user, { action, id }) {
+    const now = Date.now();
+    const [other] = this.members(user);
+    if (!other) return json({ error: 'wipe_gone' }, 409);
+    const ask = this.wipeAsk(user.couple);
+    if (action === 'ask') {
+      if (ask && ask.userId !== user.id && !ask.refused) return json({ error: 'wipe_pending' }, 409);
+      if (this.blocked(`wipe:${user.id}`, 5)) return json({ error: 'rate_limit' }, 429);
+      this.failed(`wipe:${user.id}`);
+      this.sql.exec('INSERT OR REPLACE INTO wipe_asks VALUES (?, ?, ?, ?, 0)', user.couple, crypto.randomUUID(), user.id, now + ASK_DAYS * DAY);
+    } else if (action === 'cancel') { // ou : j'ai vu le refus
+      this.sql.exec('DELETE FROM wipe_asks WHERE couple = ? AND user_id = ?', user.couple, user.id);
+      return json({ ok: true });
+    } else {
+      // Exactement la demande affichée, et jamais la sienne.
+      if (!['accept', 'refuse'].includes(action) || !ask || ask.id !== id || ask.userId === user.id || ask.refused) return json({ error: 'wipe_gone' }, 409);
+      if (action === 'refuse') this.sql.exec('UPDATE wipe_asks SET refused = 1 WHERE couple = ?', user.couple);
+      else this.ctx.storage.transactionSync(() => this.eraseHistory(user.couple, now));
+    }
+    this.ctx.waitUntil(this.notifyUser(other.id, wipeMessages[action](user.name)));
+    return json({ ok: true });
+  }
+  wipeAsk(couple) {
+    const [ask] = this.rows('SELECT id, user_id AS userId, until, refused FROM wipe_asks WHERE couple = ? AND until > ?', couple, Date.now());
+    return ask ?? null;
+  }
+  lastWipe(couple) {
+    return this.rows('SELECT id, at, until FROM wipes WHERE couple = ? ORDER BY id DESC LIMIT 1', couple)[0] ?? null;
+  }
+  habitsOf(couple) {
+    return new Map(this.rows('SELECT id, user_id, data FROM habits WHERE user_id IN (SELECT id FROM users WHERE couple = ?)', couple)
+      .map((r) => { const data = JSON.parse(r.data); return [r.id, { userId: r.user_id, shared: data.shared, data }]; }));
+  }
+  nextRev() {
+    this.sql.exec("UPDATE meta SET value = value + 1 WHERE key = 'rev'");
+    return this.rows("SELECT value FROM meta WHERE key = 'rev'")[0].value;
+  }
+  eraseHistory(couple, now) {
+    const rev = this.nextRev();
+    this.sql.exec('INSERT INTO wipes (couple, at, until) VALUES (?, ?, ?)', couple, now, now + BACKUP_DAYS * DAY);
+    const { id } = this.lastWipe(couple);
+    const keep = (userId, table, data) => this.sql.exec('INSERT INTO wipe_backup VALUES (?, ?, ?, ?)', id, userId, table, JSON.stringify(data));
+    const habits = this.habitsOf(couple);
+    for (const table of ['entries', 'meals', 'challenges', 'skips', 'thanks']) {
+      for (const row of this.rows(`SELECT user_id, updated, data FROM ${table} WHERE user_id IN (SELECT id FROM users WHERE couple = ?)`, couple)) {
+        const item = JSON.parse(row.data);
+        if (item.deleted || !inHistory(table, item, row.user_id, habits, parisClock(now))) continue;
+        keep(row.user_id, table, item);
+        this.store(table, row.user_id, rev, erased(table, item, Math.max(now, row.updated + 1)));
+        if (table === 'thanks') this.sql.exec('DELETE FROM thanks_push WHERE id = ? AND sent = 0', item.id);
+      }
+    }
+    for (const e of this.rows('SELECT day, user_id, points FROM evenings WHERE couple = ?', couple)) keep(e.user_id, 'evenings', e);
+    this.sql.exec('DELETE FROM evenings WHERE couple = ?', couple);
+    // Les habitudes communes repartent d'aujourd'hui : sinon, tous les jours passés paraîtraient manqués.
+    for (const { userId, shared, data } of habits.values()) {
+      if (!shared || data.deleted) continue;
+      keep(userId, 'habits', data);
+      this.store('habits', userId, rev, { ...data, createdDay: parisDay(now), at: now, updatedAt: Math.max(now, data.updatedAt + 1) });
+    }
+    this.sql.exec('DELETE FROM wipe_asks WHERE couple = ?', couple);
+  }
+  restoreWipe(id) {
+    const [wipe] = this.rows('SELECT couple FROM wipes WHERE id = ?', id);
+    const saved = this.rows('SELECT user_id, tbl, data FROM wipe_backup WHERE wipe = ?', id);
+    if (!wipe || !saved.length) return;
+    const rev = this.nextRev(), now = Date.now();
+    for (const { user_id: userId, tbl, data } of saved) {
+      const item = JSON.parse(data);
+      if (tbl === 'evenings') {
+        this.sql.exec('INSERT OR REPLACE INTO evenings VALUES (?, ?, ?, ?)', wipe.couple, item.day, userId, item.points);
+        continue;
+      }
+      const [row] = this.rows(`SELECT updated, data FROM ${tbl} WHERE id = ?`, item.id);
+      const current = row && JSON.parse(row.data);
+      const updatedAt = Math.max(now, (row?.updated ?? 0) + 1);
+      if (tbl === 'habits') {
+        if (current && !current.deleted) this.store(tbl, userId, rev, { ...current, createdDay: item.createdDay, at: item.at, updatedAt });
+      } else if (!current || current.deleted) this.store(tbl, userId, rev, { ...item, updatedAt });
+    }
+    this.sql.exec('DELETE FROM wipe_backup WHERE wipe = ?', id);
+    this.sql.exec('DELETE FROM wipes WHERE id = ?', id);
+  }
+
   // --- Données ---
+
+  store(table, userId, rev, t) {
+    const row = [t.id, userId, rev, t.updatedAt];
+    const values = table === 'habits' ? [t.shared && !t.archived && !t.deleted ? 1 : 0]
+      : table === 'entries' ? [t.habitId, t.day, t.value, t.deleted ? 1 : 0]
+        : [t.shared && !t.deleted ? 1 : 0, t.at ?? (t.day ? Date.parse(t.day) : 0)];
+    row.push(...values, JSON.stringify(t));
+    this.sql.exec(`INSERT OR REPLACE INTO ${table} VALUES (${row.map(() => '?').join(', ')})`, ...row);
+  }
 
   // Reçoit les éléments modifiés, renvoie ceux qui ont changé ailleurs depuis `cursor`.
   sync(user, body) {
@@ -499,13 +608,16 @@ export class Store extends DurableObject {
       };
       for (const h of Object.values(incoming.habits)) {
         if (!mayWrite('habits', h)) continue;
-        this.sql.exec('INSERT OR REPLACE INTO habits VALUES (?, ?, ?, ?, ?, ?)',
-          h.id, user.id, rev, h.updatedAt, h.shared && !h.archived && !h.deleted ? 1 : 0, JSON.stringify(h));
+        this.store('habits', user.id, rev, h);
       }
+      // Saisi avant une remise à zéro, mais arrivé après (téléphone hors ligne) : effacé aussi.
+      const wipe = this.lastWipe(user.couple);
+      const late = wipe && KINDS.some((table) => Object.values(incoming[table]).some((x) => x.updatedAt <= wipe.at)) && this.habitsOf(user.couple);
+      const current = (table, item) => (late && item.updatedAt <= wipe.at && !item.deleted && inHistory(table, item, user.id, late, parisClock(wipe.at))
+        ? erased(table, item, wipe.at + 1) : item);
       for (const e of Object.values(incoming.entries)) {
         if (!mayWrite('entries', e)) continue;
-        this.sql.exec('INSERT OR REPLACE INTO entries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          e.id, user.id, rev, e.updatedAt, e.habitId, e.day, e.value, e.deleted ? 1 : 0, JSON.stringify(e));
+        this.store('entries', user.id, rev, current('entries', e));
       }
       for (const a of Object.values(incoming.anecdotes)) {
         if (!mayWrite('anecdotes', a)) continue;
@@ -519,7 +631,8 @@ export class Store extends DurableObject {
       }
       // Éléments communs : l'autre peut les modifier tant qu'ils sont partagés, sans en devenir propriétaire.
       for (const table of COMMON) {
-        for (const { ownerId, ...t } of Object.values(incoming[table])) {
+        for (const { ownerId, ...sent } of Object.values(incoming[table])) {
+          const t = current(table, sent);
           let author = user.id;
           const [old] = this.rows(`SELECT user_id, updated, data FROM ${table} WHERE id = ?`, t.id);
           if (ownerId ? !old : old && old.user_id !== user.id) { if (old) rejected.push(t.id); continue; }
@@ -529,9 +642,8 @@ export class Store extends DurableObject {
             author = old.user_id;
             t.shared = true;
           }
-          if (old && t.updatedAt <= old.updated) continue;
-          this.sql.exec(`INSERT OR REPLACE INTO ${table} VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            t.id, author, rev, t.updatedAt, t.shared && !t.deleted ? 1 : 0, t.at ?? (t.day ? Date.parse(t.day) : 0), JSON.stringify(t));
+          if (old && sent.updatedAt <= old.updated) continue;
+          this.store(table, author, rev, t);
           if (table === 'thanks' && author === user.id) this.planThanks(t, user, couple);
         }
       }
@@ -554,7 +666,8 @@ export class Store extends DurableObject {
     const max = (table, ids) => Math.max(0, ...ids.map((id) => this.rows(`SELECT MAX(rev) AS rev FROM ${table} WHERE user_id = ?`, id)[0].rev ?? 0));
     const all = [user.id, ...members];
     return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), ...COMMON.map((table) => max(table, all)), max('reactions', members),
-      this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', user.couple)[0].day ?? ''].join('.');
+      this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', user.couple)[0].day ?? '',
+      Object.values(this.wipeAsk(user.couple) ?? {}).join(), this.lastWipe(user.couple)?.id ?? ''].join('.');
   }
   members(user) {
     return this.rows('SELECT id, name FROM users WHERE couple = ? AND id <> ? ORDER BY name', user.couple, user.id);
@@ -578,10 +691,12 @@ export class Store extends DurableObject {
       WHERE r.vote = 1 AND r.user_id IN ${theirs} AND (a.user_id = ? OR (a.visible = 1 AND a.user_id IN ${theirs}))`, ...them, user.id, ...them);
     const evenings = this.rows('SELECT day, user_id AS userId, points FROM evenings WHERE couple = ? AND day >= ? ORDER BY day',
       user.couple, addDays(lastEvening(Date.now()), -400)); // la courbe en montre 60, les records remontent plus loin
-    return { stamp, members: this.members(user), evenings, habits, totals, anecdotes: latest('anecdotes'), votes, ...Object.fromEntries(COMMON.map((table) => [table, latest(table)])) };
+    return { stamp, ask: this.wipeAsk(user.couple), wipe: this.lastWipe(user.couple), members: this.members(user), evenings, habits, totals, anecdotes: latest('anecdotes'), votes, ...Object.fromEntries(COMMON.map((table) => [table, latest(table)])) };
   }
 }
 
+// Une date dont l'heure locale est celle de Paris, où que soit le serveur.
+const parisClock = (now) => new Date(new Date(now).toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).replace(' ', 'T'));
 const loginOf = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').normalize('NFKC').toLowerCase();
 const isEmail = (login) => login.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login);
 const goodPassword = (p) => typeof p === 'string' && p.length >= 10 && p.length <= 200;

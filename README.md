@@ -33,6 +33,12 @@ La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 **Notifications**, à activer sur chaque téléphone (iOS 16.4, app installée) : une par action urgente le matin (8 h), le curseur le soir (21 h), et les mercis dès leur envoi (sauf entre 22 h et 8 h) ;
 interrupteurs et heures réglables, heure de Paris. Elles s'arrêtent à la déconnexion. La clé d'envoi est créée par le serveur dans sa base.
 
+## Réinitialiser l'historique
+
+Dans les réglages, une fois les deux comptes reliés : l'un demande, l'autre accepte ou refuse sur son accueil (7 jours pour répondre). Sont effacés les saisies des
+habitudes partagées, les points, la courbe, les séries, les défis, les mercis et les repas passés ; restent les habitudes, les suivis Perso, les tâches, les anecdotes et les repas à venir.
+Une copie reste 7 jours dans la base. Pour la remettre : `npx wrangler deploy --var RESTORE_WIPE:<numéro affiché dans les réglages>`, ouvrir l'app, puis redéployer sans cette option.
+
 ## Accueil
 
 - **Urgent** : les tâches marquées **Urgente**, jusqu'à leur suppression.

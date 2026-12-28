@@ -439,6 +439,57 @@ const streaks = (today) => {
   const people = c.shares(state, session.name, c.addDays(today, -6), today);
   return { people, flame: c.flame(state, today), balance: c.balanceStreak(state, people, today) };
 };
+// --- Remettre l'historique à zéro : l'un demande, l'autre décide ---
+const wipeAsk = () => { const { ask } = state.shared; return session && state.shared.members.length === 1 && ask?.until > Date.now() ? ask : null; };
+async function answerWipe(action, done, id) {
+  try {
+    // Mes dernières saisies d'abord : elles font partie de la copie de secours.
+    if (action === 'accept' && !await syncNow()) return toast('Pas de connexion au serveur. Rien n’a été effacé.');
+    await api('wipe', { action, id });
+    toast(done);
+  } catch (x) { toast(x.message); }
+  await syncNow();
+  render();
+}
+const wipeLists = () => [['Effacé pour vous deux', 'Tout ce qui a été coché, et les points', 'Le curseur, sa courbe et les séries', 'Les statistiques, les défis, les mercis', 'Les repas passés'],
+  ['Gardé', 'Vos habitudes et leurs réglages, vos suivis Perso', 'Les tâches à faire et les anecdotes', 'Les repas à venir, vos deux comptes']]
+  .flatMap(([title, ...items]) => [h('p', { class: 'wipe-title' }, title), h('ul', { class: 'wipe-list' }, ...items.map((x) => h('li', null, x)))]);
+
+function wipeQuestion() {
+  const ask = wipeAsk();
+  if (!ask || ask.refused || ask.userId === session.userId) return [];
+  const { name } = state.shared.members[0];
+  return [h('div', { class: 'card wipe-ask' },
+    h('strong', null, `${name} propose de repartir de zéro`),
+    h('p', { class: 'muted' }, 'Tout l’historique commun serait effacé pour vous deux.'),
+    ...wipeLists(),
+    h('div', { class: 'wipe-pair' },
+      h('button', { class: 'btn', 'data-key': 'wipe-no', onclick: () => answerWipe('refuse', 'Historique gardé', ask.id) }, 'Refuser'),
+      h('button', { class: 'btn red', 'data-key': 'wipe-yes', onclick: () => {
+        if (confirm('Effacer tout l’historique commun, pour vous deux ?')) answerWipe('accept', 'C’est reparti de zéro !', ask.id);
+      } }, 'Tout effacer')))];
+}
+function wipeCard() {
+  if (!session || state.shared.members.length !== 1) return null;
+  const { name } = state.shared.members[0];
+  const ask = wipeAsk(), { wipe } = state.shared;
+  const card = (...content) => h('div', { class: 'card' }, h('strong', null, 'Historique'), ...content);
+  const text = (t) => h('p', { class: 'muted' }, t);
+  if (ask && ask.userId !== session.userId && !ask.refused) return card(text(`${name} propose de repartir de zéro.`), h('button', { class: 'btn', onclick: () => goTo('home') }, 'Répondre sur l’accueil'));
+  if (ask?.userId === session.userId) {
+    return ask.refused
+      ? card(text(`${name} préfère garder l’historique. Rien n’a été effacé.`), h('button', { class: 'btn', onclick: () => answerWipe('cancel', 'D’accord') }, 'D’accord'))
+      : card(text(`Demande envoyée à ${name}. Rien n’est effacé pour l’instant.`), h('p', { class: 'wipe-title' }, '⏳ En attente de sa réponse'),
+        h('button', { class: 'btn', onclick: () => answerWipe('cancel', 'Demande annulée') }, 'Annuler la demande'));
+  }
+  return card(text('Repartir de zéro, à deux.'),
+    wipe?.until > Date.now() ? text(`Déjà réinitialisé (n° ${wipe.id}). Copie de secours gardée jusqu’au ${dateText(c.dayKey(new Date(wipe.until)), { day: 'numeric', month: 'long' })}.`) : null,
+    h('button', { class: 'btn danger', onclick: () => openSheet('Tout réinitialiser ?',
+      h('div', { class: 'card' }, ...wipeLists()),
+      h('p', { class: 'muted' }, `Rien n’est effacé tant que ${name} n’a pas accepté.`),
+      h('button', { class: 'btn red', onclick: () => { sheet.close(); answerWipe('ask', `Demande envoyée à ${name}`); } }, `Demander à ${name}`)) }, 'Réinitialiser l’historique'));
+}
+
 // --- Le petit merci ---
 let rethank = null; // le merci envoyé dont on change l'emoji
 function receivedThanks(today) {
@@ -523,6 +574,7 @@ function homeScreen() {
   return [
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+    ...wipeQuestion(),
     ...receivedThanks(today),
     streakLine(today) ?? '',
     ...thanksCard(today),
@@ -992,6 +1044,7 @@ function accountScreen() {
       h('p', { class: 'muted' }, 'Enregistrez une copie de vos données dans un fichier, ou restaurez-la.'),
       h('button', { class: 'btn', onclick: exportData }, 'Exporter'),
       h('button', { class: 'btn', onclick: importData }, 'Restaurer')),
+    wipeCard(),
     h('p', { class: 'center' }, privacyLink()),
   ].filter(Boolean);
 }

@@ -21,6 +21,8 @@ const MESSAGES = {
   forbidden: 'Votre compte ne permet pas d’inviter d’autres couples.',
   bad_push: 'Ce téléphone ne permet pas d’activer les notifications.',
   push_failed: 'La notification n’est pas partie. Désactivez puis réactivez les notifications.',
+  wipe_gone: 'Cette demande n’est plus valable.',
+  wipe_pending: 'Une demande attend déjà votre réponse, sur l’accueil.',
   rate_limit: 'Trop d’essais. Réessayez dans un quart d’heure.',
 };
 

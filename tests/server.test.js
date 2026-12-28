@@ -11,19 +11,23 @@ import { afterNight } from '../src/evenings.js';
 const BASE = 'http://localhost:8799';
 const dir = mkdtempSync(join(tmpdir(), 'habitudes-'));
 let server;
-before(async () => {
-  server = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', '8799', '--persist-to', dir],
+async function start(...options) {
+  server = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', '8799', '--persist-to', dir, ...options],
     { stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
   for (let i = 0; i < 120; i++) {
     if (await fetch(BASE).then((r) => r.ok, () => false)) return;
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error('wrangler dev ne démarre pas');
-});
-after(async () => {
+}
+async function stop() {
   const closed = new Promise((r) => server.once('exit', r));
   server.kill('SIGINT');
   await closed;
+}
+before(() => start());
+after(async () => {
+  await stop();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -387,4 +391,69 @@ test('essais de mot de passe limités', async () => {
   let last;
   for (let i = 0; i < 25; i++) last = await post('login', { email: 'elle@exemple.fr', password: `faux${i}` });
   assert.equal(last.error, 'rate_limit');
+});
+
+test('historique : remis à zéro à deux, même pour un téléphone hors ligne, puis récupéré', async () => {
+  // Le blocage du test précédent vise la connexion : les sessions déjà ouvertes suffisent.
+  const [a, a2, b] = [device(lui), device(lui), device(elle)];
+  for (const d of [a, a2]) d.state.me = lui.userId;
+  b.state.me = elle.userId;
+  const all = async () => { for (const d of [a, b, a, b]) await d.sync(); };
+  await all();
+  const old = c.addDays(today, -20), later = c.addDays(today, 3);
+  const add = (d, id, habitId, day = old) => c.put(d.state, 'entries', { id, habitId, day, value: 1, deleted: false });
+  c.put(a.state, 'habits', { ...habit('z-commun'), goal: 1, recurring: true, shared: true, createdDay: old, deleted: false });
+  c.put(a.state, 'habits', { ...habit('z-perso'), goal: 1, recurring: true, shared: false, createdDay: old, deleted: false });
+  await all(); await a2.sync();
+  add(a, 'z1', 'z-commun'); add(a, 'z2', 'z-perso'); add(b, 'z3', 'z-commun', today);
+  for (const [id, day] of [['z-hier', old], ['z-demain', later]]) c.put(a.state, 'meals', { id, day, slot: 'soir', text: 'Soupe', out: false, cooks: [], shared: true, deleted: false });
+  const { id: defi } = c.launch(a.state, { text: 'Défi effacé', until: later, max: 3 });
+  c.addTodo(a.state, 'z-tâche', true);
+  await all();
+  c.thank(a.state, 'z-commun', today, '👏');
+  await all();
+  // a2 est hors ligne : une saisie commune et une perso
+  add(a2, 'z4', 'z-commun'); add(a2, 'z5', 'z-perso', c.addDays(old, 1));
+
+  const wipe = (d, action, id) => post('wipe', { action, id }, { cookie: d.cookie });
+  assert.equal((await post('wipe', { action: 'ask' })).status, 401);
+  assert.equal((await wipe(b, 'accept', 'x')).error, 'wipe_gone');
+  assert.equal((await wipe(a, 'ask')).ok, true);
+  assert.equal((await wipe(b, 'ask')).error, 'wipe_pending');
+  await all();
+  const { ask } = b.state.shared;
+  assert.equal(ask.userId, lui.userId);
+  assert.equal((await wipe(a, 'accept', ask.id)).error, 'wipe_gone', 'jamais sa propre demande');
+  assert.equal((await wipe(b, 'accept', 'autre')).error, 'wipe_gone');
+  assert.equal((await wipe(b, 'refuse', ask.id)).ok, true);
+  assert.equal((await wipe(b, 'accept', ask.id)).error, 'wipe_gone');
+  await all();
+  assert.equal(a.state.shared.ask.refused, true);
+  const live = (d, kind) => Object.values(d.state[kind]).filter((x) => !x.deleted).map((x) => x.id);
+  assert.ok(live(a, 'entries').includes('z1'), 'rien effacé');
+
+  await wipe(a, 'cancel'); await wipe(a, 'ask'); await b.sync();
+  assert.equal((await wipe(b, 'accept', b.state.shared.ask.id)).ok, true);
+  await new Promise((r) => setTimeout(r, 20));
+  add(b, 'z6', 'z-commun', today); // après la remise à zéro : gardée
+  await a2.sync(); await all(); await a2.sync(); await b.sync();
+  for (const d of [a, a2]) {
+    assert.deepEqual(live(d, 'entries').filter((x) => /^z\d/.test(x)).sort(), ['z2', 'z5']);
+    assert.ok(!live(d, 'meals').includes('z-hier') && live(d, 'meals').includes('z-demain'));
+    assert.ok(!live(d, 'challenges').includes(defi) && !live(d, 'thanks').length);
+    assert.deepEqual([d.state.habits['z-commun'].createdDay, d.state.habits['z-perso'].createdDay], [today, old]);
+    assert.ok(c.visibleTodos(d.state).some((t) => t.text === 'z-tâche'));
+  }
+  assert.deepEqual(live(b, 'entries').filter((x) => /^z\d/.test(x)), ['z6']);
+  assert.equal(a.state.shared.ask, null);
+  assert.deepEqual(c.flame(a.state, today).days.size <= 1, true, 'aucun jour passé ne paraît manqué');
+  assert.deepEqual(a.state.shared.evenings, []);
+
+  await stop(); await start('--var', `RESTORE_WIPE:${a.state.shared.wipe.id}`);
+  await all(); await a2.sync();
+  assert.deepEqual(live(a, 'entries').filter((x) => /^z\d/.test(x)).sort(), ['z1', 'z2', 'z5']);
+  assert.deepEqual(live(b, 'entries').filter((x) => /^z\d/.test(x)).sort(), ['z3', 'z6']);
+  assert.ok(live(a, 'meals').includes('z-hier') && live(a, 'challenges').includes(defi) && live(a, 'thanks').length);
+  assert.equal(a.state.habits['z-commun'].createdDay, old);
+  assert.equal(a.state.shared.wipe, null);
 });

@@ -7,11 +7,11 @@ export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 's
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 13;
+const SCHEMA = 14;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {} });
+export const emptyShared = () => ({ stamp: '', ask: null, wipe: null, members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {} });
 export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -877,6 +877,9 @@ function normalizeShared(raw) {
     for (const x of Object.values(out[kind])) x.ownerId = String(raw[kind][x.id]?.ownerId ?? '');
   }
   out.evenings = (raw.evenings ?? []).filter((x) => isDay(x?.day) && num(x.points)).map((x) => ({ day: x.day, userId: String(x.userId), points: x.points }));
+  const { ask, wipe } = raw; // remise à zéro : la demande en cours, et la dernière faite
+  if (typeof ask?.id === 'string' && num(ask.until)) out.ask = { id: ask.id, userId: String(ask.userId), until: ask.until, refused: !!ask.refused };
+  if (num(wipe?.id) && num(wipe.until)) out.wipe = { id: wipe.id, until: wipe.until };
   out.votes = (raw.votes ?? []).map((v) => ({ anecdoteId: String(v.anecdoteId), userId: String(v.userId) }));
   out.totals = (raw.totals ?? []).filter((t) => isDay(t.day) && num(t.total));
   return out;

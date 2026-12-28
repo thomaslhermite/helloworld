@@ -32,4 +32,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 24 | 25/12 | 💡 | Accueil | Dans le détail d'un anneau, voir l'ancienneté, la complexité et la pastille de chaque habitude, en lecture seule. | En ligne |
 | 25 | 25/12 | 💡 | Habitudes | Des écrans de statistiques propres à chaque habitude. | En ligne |
 | 26 | 25/12 | 💡 | Habitudes | Le petit merci : remercier l'autre pour une tâche faite, avec un emoji reçu en notification. | En ligne |
-| 27 | 28/12 | 💡 | Réglages | Un bouton pour réinitialiser tout l'historique, avec une confirmation validée par le partenaire. | Visuels proposés |
+| 27 | 28/12 | 💡 | Réglages | Un bouton pour réinitialiser tout l'historique, avec une confirmation validée par le partenaire. | Développé, à publier |

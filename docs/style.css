@@ -426,3 +426,11 @@ a { color: var(--accent); }
 .thanks-choice .on, .thanks-sent .on { background: color-mix(in srgb, var(--c4) 20%, var(--card)); }
 .thanks-sent { display: flex; flex: none; align-items: center; gap: 7px; padding: 0; background: none; }
 @media (max-width: 350px) { .thanks-row { gap: 7px; } .thanks-row .thanks-icon { font-size: 21px; } .thanks-choice { gap: 2px; } }
+.btn.red { background: var(--danger); color: var(--on-accent); }
+.wipe-ask { border: 2px solid var(--danger); }
+.wipe-ask > strong { font-size: 18px; }
+.wipe-title { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
+.wipe-title:first-child { margin-top: 0; }
+.wipe-list { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; }
+.wipe-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.wipe-pair .btn { margin: 0; }
