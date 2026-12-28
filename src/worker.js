@@ -2,9 +2,9 @@
 // (Durable Object). Un compte appartient à un couple de deux personnes au plus ; rien ne
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
-import { COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
+import { ASK_MS, COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
 import { afterNight, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
-import { cursorMessage, goodEndpoint, newServerKey, send, thanksMessage, urgentMessages } from './push.js';
+import { bonusMessage, cursorMessage, goodEndpoint, newServerKey, send, thanksMessage, urgentMessages } from './push.js';
 import { ASK_DAYS, BACKUP_DAYS, erased, inHistory, wipeMessages } from './wipe.js';
 
 const DAY = 86400000;
@@ -74,6 +74,10 @@ export class Store extends DurableObject {
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS thanks_rev ON thanks (user_id, rev);
       CREATE TABLE IF NOT EXISTS thanks_push (id TEXT PRIMARY KEY, due INTEGER NOT NULL, sent INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS bonuses (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS bonuses_rev ON bonuses (user_id, rev);
       CREATE TABLE IF NOT EXISTS wipe_asks (couple TEXT PRIMARY KEY, id TEXT NOT NULL, user_id TEXT NOT NULL, until INTEGER NOT NULL, refused INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS wipes (id INTEGER PRIMARY KEY AUTOINCREMENT, couple TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS wipe_backup (wipe INTEGER NOT NULL, user_id TEXT NOT NULL, tbl TEXT NOT NULL, data TEXT NOT NULL);
@@ -174,6 +178,33 @@ export class Store extends DurableObject {
     if (t.to === user.id || !couple.has(t.to) || t.day < addDays(parisDay(now), -1)) return; // saisi il y a longtemps, hors ligne
     this.sql.exec('INSERT OR IGNORE INTO thanks_push VALUES (?, ?, 0)', t.id, afterNight(now + UNDO));
   }
+  // Même file d'attente : la demande de points, puis la réponse (« ! » à la fin de l'identifiant).
+  planBonus(t, answered) {
+    if (t.deleted) return void this.sql.exec('DELETE FROM thanks_push WHERE id = ? AND sent = 0', t.id);
+    const now = Date.now();
+    if (answered || t.day >= addDays(parisDay(now), -2)) {
+      this.sql.exec('INSERT OR IGNORE INTO thanks_push VALUES (?, ?, 0)', answered ? `${t.id}!` : t.id, afterNight(now + (answered ? 0 : UNDO)));
+    }
+  }
+  bonusDue(id) {
+    const answer = id.endsWith('!');
+    const [row] = this.rows('SELECT bonuses.data, users.id, users.name, users.couple FROM bonuses JOIN users ON users.id = user_id WHERE bonuses.id = ? AND visible = 1', answer ? id.slice(0, -1) : id);
+    const x = row && JSON.parse(row.data);
+    if (!x || (x.step === 'sent') === answer) return [];
+    const [habit] = this.rows('SELECT data FROM habits WHERE id = ? AND visible = 1 AND user_id IN (SELECT id FROM users WHERE couple = ?)', x.habitId, row.couple);
+    const [other] = this.members(row);
+    if (!habit || !other) return [];
+    const message = bonusMessage(x, answer ? other.name : row.name, JSON.parse(habit.data));
+    return this.rows('SELECT push.* FROM push JOIN sessions USING (token) WHERE push.thanks = 1 AND user_id = ?', answer ? row.id : other.id).map((p) => this.notify(p, message));
+  }
+  // L'accord ne peut venir que de l'autre, une seule fois ; une demande qui a sa réponse ne change plus.
+  bonusRules(old, t, mine) {
+    if (!old) return { ...t, step: 'sent' };
+    const open = old.step === 'sent' && !old.deleted;
+    const kept = { ...old, updatedAt: t.updatedAt + 1 };
+    if (mine) return open || old.deleted ? { ...t, step: 'sent' } : kept;
+    return open && t.step !== 'sent' && t.updatedAt <= old.at + ASK_MS ? { ...old, step: t.step, updatedAt: t.updatedAt } : kept;
+  }
   // Avance le réveil si besoin, sans jamais repousser celui qui est prévu.
   async wakeForThanks() {
     const { due } = this.rows('SELECT MIN(due) AS due FROM thanks_push WHERE sent = 0')[0];
@@ -185,6 +216,7 @@ export class Store extends DurableObject {
     const work = [];
     for (const { id } of this.rows('SELECT id FROM thanks_push WHERE sent = 0 AND due <= ?', now)) {
       this.sql.exec('UPDATE thanks_push SET sent = 1 WHERE id = ?', id);
+      if (id.startsWith('plus-')) { work.push(...this.bonusDue(id)); continue; }
       const [row] = this.rows('SELECT thanks.data, users.id, users.name, users.couple FROM thanks JOIN users ON users.id = user_id WHERE thanks.id = ? AND visible = 1', id);
       const x = row && JSON.parse(row.data);
       if (!x || x.seen) continue;
@@ -310,7 +342,7 @@ export class Store extends DurableObject {
     if (route === 'push') return this.push(user, tokenHash, body, new URL(request.url).origin);
     if (route === 'sync') {
       const reply = this.sync(user, body);
-      if (body.thanks && Object.keys(body.thanks).length) await this.wakeForThanks();
+      if ([body.thanks, body.bonuses].some((x) => x && Object.keys(x).length)) await this.wakeForThanks();
       return reply;
     }
     return json({ error: 'not_found' }, 404);
@@ -538,13 +570,13 @@ export class Store extends DurableObject {
     const { id } = this.lastWipe(couple);
     const keep = (userId, table, data) => this.sql.exec('INSERT INTO wipe_backup VALUES (?, ?, ?, ?)', id, userId, table, JSON.stringify(data));
     const habits = this.habitsOf(couple);
-    for (const table of ['entries', 'meals', 'challenges', 'skips', 'thanks']) {
+    for (const table of ['entries', 'meals', 'challenges', 'skips', 'thanks', 'bonuses']) {
       for (const row of this.rows(`SELECT user_id, updated, data FROM ${table} WHERE user_id IN (SELECT id FROM users WHERE couple = ?)`, couple)) {
         const item = JSON.parse(row.data);
         if (item.deleted || !inHistory(table, item, row.user_id, habits, parisClock(now))) continue;
         keep(row.user_id, table, item);
         this.store(table, row.user_id, rev, erased(table, item, Math.max(now, row.updated + 1)));
-        if (table === 'thanks') this.sql.exec('DELETE FROM thanks_push WHERE id = ? AND sent = 0', item.id);
+        if (table === 'thanks' || table === 'bonuses') this.sql.exec('DELETE FROM thanks_push WHERE id = ? AND sent = 0', item.id);
       }
     }
     for (const e of this.rows('SELECT day, user_id, points FROM evenings WHERE couple = ?', couple)) keep(e.user_id, 'evenings', e);
@@ -632,7 +664,7 @@ export class Store extends DurableObject {
       // Éléments communs : l'autre peut les modifier tant qu'ils sont partagés, sans en devenir propriétaire.
       for (const table of COMMON) {
         for (const { ownerId, ...sent } of Object.values(incoming[table])) {
-          const t = current(table, sent);
+          let t = current(table, sent);
           let author = user.id;
           const [old] = this.rows(`SELECT user_id, updated, data FROM ${table} WHERE id = ?`, t.id);
           if (ownerId ? !old : old && old.user_id !== user.id) { if (old) rejected.push(t.id); continue; }
@@ -643,6 +675,12 @@ export class Store extends DurableObject {
             t.shared = true;
           }
           if (old && sent.updatedAt <= old.updated) continue;
+          if (table === 'bonuses') {
+            const before = old && JSON.parse(old.data);
+            t = this.bonusRules(before, t, author === user.id);
+            const answered = author !== user.id && t.step !== before.step;
+            if (answered || author === user.id) this.planBonus(t, answered);
+          }
           this.store(table, author, rev, t);
           if (table === 'thanks' && author === user.id) this.planThanks(t, user, couple);
         }

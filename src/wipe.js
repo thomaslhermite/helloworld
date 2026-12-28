@@ -6,7 +6,7 @@ export const ASK_DAYS = 7, BACKUP_DAYS = 7;
 // Une ligne fait-elle partie de l'historique commun ? `habits` : id -> { userId, shared }, pour le couple ;
 // `now` : une date dont l'heure locale est celle de Paris.
 export function inHistory(table, item, userId, habits, now) {
-  if (table === 'challenges' || table === 'thanks') return true;
+  if (table === 'challenges' || table === 'thanks' || table === 'bonuses') return true;
   if (table === 'meals') return isPast(item, now);
   if (table !== 'entries' && table !== 'skips') return false;
   const habit = habits.get(item.habitId);
@@ -16,7 +16,7 @@ export function inHistory(table, item, userId, habits, now) {
 export const erased = (table, item, updatedAt) => ({
   ...item, updatedAt, deleted: true,
   ...(table === 'entries' && { value: 0 }),
-  ...((table === 'meals' || table === 'challenges') && { text: '' }),
+  ...(['meals', 'challenges', 'bonuses'].includes(table) && { text: '' }),
   ...(table === 'meals' && { cooks: [] }),
 });
 

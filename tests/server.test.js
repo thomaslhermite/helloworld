@@ -312,6 +312,40 @@ test('petit merci : aller-retour, invisible pour les autres', async () => {
   assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('merci-'));
 });
 
+test('plus de points : seul l’autre peut accepter, une seule fois', async () => {
+  const [a, b] = [device(lui), device(elle)];
+  a.state.me = lui.userId; b.state.me = elle.userId;
+  const all = async () => { for (const d of [a, b, a, b]) await d.sync(); };
+  await all();
+  c.put(a.state, 'habits', { ...habit('plus-h'), goal: 1, effort: 3, recurring: true, shared: true, deleted: false });
+  c.put(a.state, 'entries', { id: 'plus-e', habitId: 'plus-h', day: today, value: 1, deleted: false });
+  await all();
+  const h = a.state.habits['plus-h'];
+  const points = (d) => c.shares(d.state, 'x', today, today).find((p) => (d === a ? p.id === null : p.id === lui.userId)).points;
+  const base = points(a);
+  assert.deepEqual([c.levelsAbove(h), c.levelsAbove({ effort: 8 })], [[5, 8], [13]]);
+  assert.deepEqual([c.bonusDay(a.state, h, today, today), c.bonusDay(b.state, c.findHabit(b.state, 'plus-h'), today, today)], [today, null]);
+  c.askBonus(a.state, h, today, 8, 'après les travaux');
+  await all();
+  const { id } = c.bonuses(a.state)[0];
+  assert.equal(points(a), base, 'rien avant l’accord');
+  c.put(a.state, 'bonuses', { id, step: 'accepted' }); // triche : ignorée par le serveur
+  await all();
+  assert.equal(b.state.shared.bonuses[id].step, 'sent');
+  c.cancelBonus(a.state, id); await all();
+  assert.equal(c.bonuses(b.state).length, 0);
+  c.askBonus(a.state, h, today, 5, ''); await all();
+  c.put(b.state, 'bonuses', { ...b.state.shared.bonuses[id], asked: 13, step: 'accepted' }); // l'autre ne change que la réponse
+  await all();
+  assert.deepEqual([points(a), points(b), c.bonuses(a.state)[0].asked], [base + 2, base + 2, 5]);
+  c.cancelBonus(a.state, id); await all();
+  assert.equal(points(a), base + 2, 'une demande acceptée ne change plus');
+  c.put(a.state, 'entries', { id: 'plus-e', deleted: true }); await all();
+  assert.equal(points(b), base - 3, 'tâche décochée : plus de supplément');
+  const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
+  assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('plus-'));
+});
+
 test('pas de merci la nuit', () => {
   const at = (t) => new Date(afterNight(Date.parse(t))).toISOString();
   assert.equal(at('2026-12-26T18:00:00Z'), '2026-12-26T18:00:00.000Z');

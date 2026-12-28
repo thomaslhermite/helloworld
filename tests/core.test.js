@@ -178,7 +178,7 @@ test('accueil : qui a fait quoi, habitudes communes seulement', () => {
   c.addEntry(s, 'cuisine', '2026-03-03', 1); // hors des 7 jours
   s.shared.members = [{ id: 'u2', name: 'Anne' }];
   s.shared.totals = [['cuisine', 2], ['marche', 20], ['lecture', 5]].map(([habitId, total]) => ({ habitId, userId: 'u2', day: '2026-03-04', total }));
-  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10').map(({ id, challenges, ...p }) => ({ ...p, habits: Object.fromEntries(p.habits) })), [
+  assert.deepEqual(c.shares(s, 'Zoé', '2026-03-04', '2026-03-10').map(({ id, challenges, extras, ...p }) => ({ ...p, habits: Object.fromEntries(p.habits) })), [
     { name: 'Anne', count: 4, points: 16, habits: { cuisine: 2, marche: 2 } }, { name: 'Zoé', count: 1, points: 5, habits: { cuisine: 1 } }]);
   const effort = (x) => c.normalize({ habits: { h: { ...s.habits.cuisine, id: 'h', effort: x } } }).habits.h.effort;
   assert.deepEqual([effort(8), effort(undefined), effort(4)], [8, 1, 1]);

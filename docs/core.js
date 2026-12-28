@@ -1,18 +1,18 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks'];
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks', 'bonuses'];
 // Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
-export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks'];
+export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks', 'bonuses'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 14;
+const SCHEMA = 15;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', ask: null, wipe: null, members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', ask: null, wipe: null, members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, bonuses: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, bonuses: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -571,6 +571,37 @@ export function thanksReceived(state) {
     .map((x) => ({ ...x, from: names.get(x.ownerId), habit: findHabit(state, x.habitId) ?? null }))
     .sort((a, b) => b.at - a.at);
 }
+
+// --- Plus de points, exceptionnellement : l'un demande, l'autre accepte ou refuse ---
+// Le supplément compte une fois, le jour où la tâche a été faite, et seulement si elle y est toujours cochée.
+export const ASK_MS = 7 * 86400000;
+const bonusId = (state, habitId, day) => `plus-${state.me}-${day}-${habitId}`;
+const doneBy = (state, habit, person, day) =>
+  ((person ? memberTotals(state, habit).find((m) => m.id === person)?.totals : dayTotals(state, habit.id))?.get(day) ?? 0) > 0;
+// `person` : null pour moi, sinon l'identifiant de l'autre.
+export function bonuses(state, now = Date.now()) {
+  const known = new Set(state.shared.members.map((m) => m.id));
+  return [...new Set([...Object.keys(state.bonuses), ...Object.keys(state.shared.bonuses)])]
+    .map((id) => newest(state.bonuses[id], state.shared.bonuses[id]))
+    .map((x) => ({ ...x, person: x.ownerId || null, habit: findHabit(state, x.habitId) }))
+    .filter((x) => !x.deleted && x.habit && isCommon(x.habit) && known.size && (!x.person || known.has(x.person))
+      && !(x.step === 'sent' && x.at + ASK_MS < now) && doneBy(state, x.habit, x.person, x.day))
+    .sort((a, b) => (a.day === b.day ? b.at - a.at : a.day < b.day ? 1 : -1));
+}
+export const extraOf = (x) => (x.step === 'accepted' ? Math.max(0, x.asked - x.habit.effort) : 0);
+export const levelsAbove = (habit) => (habit.effort < EFFORTS.at(-1) ? EFFORTS : LEVELS).filter((x) => x > habit.effort);
+// Le jour pour lequel je peux demander, vu depuis `day` : aujourd'hui ou hier, si j'ai fait la tâche.
+export function bonusDay(state, habit, day, today) {
+  if (!isCommon(habit) || !state.shared.members.length) return null;
+  const before = addDays(today, -1);
+  return (day === today ? [today, before] : day === before ? [before] : []).find((d) => doneBy(state, habit, null, d)) ?? null;
+}
+export function askBonus(state, habit, day, asked, text) {
+  put(state, 'bonuses', { id: bonusId(state, habit.id, day), habitId: habit.id, day, asked, text, step: 'sent', at: Date.now(), shared: true, deleted: false });
+}
+export const cancelBonus = (state, id) => put(state, 'bonuses', { id, deleted: true });
+export const answerBonus = (state, id, step) => editCommon(state, 'bonuses', id, { step });
+
 export const closeThanks = (state, id) => editCommon(state, 'thanks', id, { seen: true });
 
 // --- Statistiques d'une tâche ---
@@ -668,13 +699,14 @@ export function progress(state, today, totalsOf = countedTotals) {
 
 // Complexité d'une habitude récurrente, en points.
 export const EFFORTS = [1, 3, 5, 8];
+export const LEVELS = [...EFFORTS, 13]; // 13 : exceptionnel, seulement pour une demande de points
 
 // Ce que chacun a fait des habitudes communes depuis `from` : le nombre de fois, et les points selon la complexité.
 // Classé par nom, pour que chacun soit du même côté sur tous les téléphones.
 // Un « + » compte pour une fois, quelle que soit l'unité.
 export function shares(state, me, from, today) {
   const people = [{ id: null, name: me }, ...state.shared.members];
-  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0, habits: new Map(), challenges: new Map() }]));
+  const sums = new Map(people.map((p) => [p.id, { count: 0, points: 0, habits: new Map(), extras: new Map(), challenges: new Map() }]));
   for (const habit of [...liveHabits(state), ...sharedHabits(state)].filter(isCommon)) {
     const all = [{ id: null, totals: dayTotals(state, habit.id) }, ...memberTotals(state, habit)];
     for (const { id, totals } of all) {
@@ -687,6 +719,12 @@ export function shares(state, me, from, today) {
         sum.habits.set(habit.id, (sum.habits.get(habit.id) ?? 0) + times); // nombre de fois, pour le détail
       }
     }
+  }
+  for (const x of bonuses(state)) {
+    if (!extraOf(x) || x.day < from || x.day > today) continue;
+    const sum = sums.get(x.person);
+    sum.points += extraOf(x);
+    sum.extras.set(x.habitId, (sum.extras.get(x.habitId) ?? 0) + extraOf(x));
   }
   // Un défi compte le jour où sa note est donnée, pour la personne qui l'a fait.
   for (const x of challenges(state)) {
@@ -969,6 +1007,14 @@ export function normalize(raw) {
     out.thanks[x.id] = {
       id: x.id, habitId: x.habitId.slice(0, 64), day: x.day, to: x.to.slice(0, 64), emoji: x.emoji, at: num(x.at) ? x.at : x.updatedAt,
       seen: !!x.seen, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.bonuses ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.habitId !== 'string' || !isDay(x.day) || !LEVELS.includes(x.asked)) continue;
+    out.bonuses[x.id] = {
+      id: x.id, habitId: x.habitId.slice(0, 64), day: x.day, asked: x.asked, text: String(x.text ?? '').slice(0, 100), at: num(x.at) ? x.at : x.updatedAt,
+      step: ['accepted', 'refused'].includes(x.step) ? x.step : 'sent', shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
       ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }

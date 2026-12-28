@@ -85,3 +85,10 @@ export function cursorMessage([a, b]) {
 }
 
 export const thanksMessage = (x, from, habit) => ({ title: `${x.emoji} Merci de ${from}`, body: habit, tag: x.id });
+
+// `x` : une demande de points ; `name` : qui demande, ou qui a répondu.
+export const bonusMessage = (x, name, habit) => ({
+  tag: x.id,
+  ...(x.step === 'sent' ? { title: `⭐ ${name} demande ${x.asked} points`, body: [habit.name, x.text].filter(Boolean).join(' · ') }
+    : { title: x.step === 'accepted' ? `👍 ${name} est d’accord pour ${x.asked} points` : `${name} garde les points habituels`, body: habit.name }),
+});

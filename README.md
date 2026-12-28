@@ -62,6 +62,12 @@ Sur l'accueil, une fois les deux comptes reliés. On lance un défi pour une sem
 « Je relève » ou « Je relève pas », puis « C'est fait ». La personne qui l'a lancé donne la note, de 0 au maximum : les points comptent
 dans le curseur à partir de ce jour-là. Passé l'échéance, elle peut noter sans attendre. L'application n'envoie pas de notification.
 
+## Plus de points, exceptionnellement
+
+Appui long sur une tâche commune faite aujourd'hui ou hier : « Demander plus de points », avec un niveau au-dessus (jusqu'à Exceptionnel, 13 points) et un mot facultatif.
+L'autre accepte ou refuse sur son accueil, pendant 7 jours. Le supplément compte une fois, au jour de la tâche ; les soirs déjà enregistrés dans la courbe ne changent pas.
+Le serveur n'accepte l'accord que de l'autre compte.
+
 ## Le petit merci
 
 Sur l'accueil, pour les tâches communes que l'autre a faites aujourd'hui ou hier (trois au plus) : 👏, ❤️ ou 😘. Un merci par tâche et par jour ;

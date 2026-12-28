@@ -377,7 +377,7 @@ a { color: var(--accent); }
 .menu-item .dot { width: 18px; height: 18px; background: none; }
 .worth { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 3px; }
 .worth .points { font-size: 13px; font-weight: 700; white-space: nowrap; }
-.menu-item .mark svg { width: 22px; height: 22px; }
+.menu-item .mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .segments { display: flex; gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 12px; background: var(--track); }
 .segments button { flex: 1; min-height: 44px; padding: 0; border: 0; border-radius: 9px; background: none; font-size: 15px; font-weight: 600; color: var(--muted); }
 .segments [aria-current] { background: var(--card); color: var(--ink); }
@@ -434,3 +434,7 @@ a { color: var(--accent); }
 .wipe-list { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; }
 .wipe-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .wipe-pair .btn { margin: 0; }
+.bonus-text { margin: 12px 0 0; font-style: italic; overflow-wrap: anywhere; }
+.bonus-points { margin: 10px 0 0; text-align: center; font-size: 19px; color: var(--muted); }
+.bonus-points b { font-size: 30px; color: var(--ink); }
+.levels.above { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }

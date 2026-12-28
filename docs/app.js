@@ -242,17 +242,17 @@ function openGauge({ period, items, done, total }) {
 // Le détail du curseur : une ligne par habitude, une colonne par personne.
 function openShares(people) {
   const rows = [...c.liveHabits(state), ...c.sharedHabits(state)]
-    .map((habit) => ({ habit, times: people.map((p) => p.habits.get(habit.id) ?? 0) }))
-    .map((x) => ({ ...x, points: x.times.reduce((a, b) => a + b, 0) * x.habit.effort }))
+    .map((habit) => ({ habit, times: people.map((p) => p.habits.get(habit.id) ?? 0), extras: people.map((p) => p.extras.get(habit.id) ?? 0) }))
+    .map((x) => ({ ...x, points: x.times.reduce((a, b) => a + b, 0) * x.habit.effort + x.extras.reduce((a, b) => a + b, 0) }))
     .filter((x) => x.points > 0)
     .sort((a, b) => b.points - a.points);
   const challenges = people.flatMap((p) => [...p.challenges.values()].map((x) => ({ x, by: p })));
   openSheet('Qui a fait quoi · 7 jours', rows.length || challenges.length
     ? h('table', { class: 'shares' },
       h('thead', null, h('tr', null, h('td', null), ...people.map((p) => h('th', { scope: 'col' }, p.name)))),
-      h('tbody', null, ...rows.map(({ habit, times }) => h('tr', null,
+      h('tbody', null, ...rows.map(({ habit, times, extras }) => h('tr', null,
         h('th', { scope: 'row' }, `${habit.emoji} ${habit.name}`.trim(), h('small', null, `${pts(habit.effort)} à chaque fois`)),
-        ...times.map((n) => h('td', null, ...(n ? [h('b', null, fmt(n * habit.effort)), h('small', null, `${fmt(n)} fois`)] : ['–']))))),
+        ...times.map((n, i) => h('td', null, ...(n ? [h('b', null, fmt(n * habit.effort + extras[i])), h('small', null, `${fmt(n)} fois${extras[i] ? ` · ⭐ +${extras[i]}` : ''}`)] : ['–']))))),
         ...challenges.map(({ x, by }) => h('tr', null, h('th', { scope: 'row' }, `⚡ ${x.text}`, h('small', null, `Défi, ${pts(x.max)} au maximum`)),
           ...people.map((p) => h('td', null, p === by ? h('b', null, fmt(x.points)) : '–'))))),
       h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, 'Total des points'),
@@ -490,6 +490,43 @@ function wipeCard() {
       h('button', { class: 'btn red', onclick: () => { sheet.close(); answerWipe('ask', `Demande envoyée à ${name}`); } }, `Demander à ${name}`)) }, 'Réinitialiser l’historique'));
 }
 
+// --- Plus de points, exceptionnellement ---
+function bonusQuestions() {
+  if (!session) return [];
+  return c.bonuses(state).filter((x) => x.person && x.step === 'sent').slice(0, 3).map((x) => {
+    const { name } = state.shared.members[0];
+    const { habit } = x;
+    const answer = (step, text) => { c.answerBonus(state, x.id, step); save(); toast(text); };
+    return h('div', { class: 'card bonus' },
+      h('div', { class: 'thanks-got' }, h('span', { class: 'thanks-icon', 'aria-hidden': 'true' }, habit.emoji),
+        h('span', { class: 'grow' }, h('strong', null, `${name} demande plus de points`), h('span', { class: 'sub' }, `${habit.name} · ${relativeDay(x.day)}`))),
+      x.text ? h('p', { class: 'bonus-text' }, `« ${x.text} »`) : null,
+      h('p', { class: 'bonus-points' }, pts(habit.effort), h('span', { 'aria-label': 'à' }, ' → '), h('b', null, pts(x.asked))),
+      h('div', { class: 'wipe-pair' },
+        h('button', { class: 'btn', 'data-key': `no-${x.id}`, onclick: () => answer('refused', 'Points habituels gardés') }, `Garder ${pts(habit.effort)}`),
+        h('button', { class: 'btn primary', 'data-key': `yes-${x.id}`, onclick: () => { answer('accepted', `${pts(x.asked)} pour ${name}`); party('⭐', document.body); } }, 'D’accord 👍')));
+  });
+}
+function askBonus(habit, day) {
+  const { name } = state.shared.members[0];
+  const levels = c.levelsAbove(habit);
+  openSheet(`${habit.emoji} ${habit.name}`.trim(), h('form', {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      c.askBonus(state, habit, day, Number(f.asked), f.text.trim());
+      save();
+      sheet.close();
+      toast(`Demande envoyée à ${name}`);
+    },
+  },
+  h('p', { class: 'muted' }, `${relativeDay(day)} seulement. D’habitude : ${EFFORT_NAMES[habit.effort].toLowerCase()}, ${pts(habit.effort)}.`),
+  h('fieldset', null, h('legend', null, 'Cette fois, c’était plutôt…'), h('div', { class: 'levels above' }, ...levels.map((x, i) => h('label', null,
+    h('input', { type: 'radio', name: 'asked', value: x, checked: !i }), h('span', null, h('strong', null, EFFORT_NAMES[x]), h('small', null, pts(x))))))),
+  field('Pourquoi ? (facultatif)', h('input', { name: 'text', maxlength: 100, autocomplete: 'off', placeholder: 'Toute la maison, après les travaux' })),
+  h('button', { class: 'btn primary' }, `Demander à ${name}`)));
+}
+
 // --- Le petit merci ---
 let rethank = null; // le merci envoyé dont on change l'emoji
 function receivedThanks(today) {
@@ -575,6 +612,7 @@ function homeScreen() {
     h('h1', null, 'Aujourd’hui'),
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
     ...wipeQuestion(),
+    ...bonusQuestions(),
     ...receivedThanks(today),
     streakLine(today) ?? '',
     ...thanksCard(today),
@@ -823,7 +861,7 @@ function note(habit, day) {
 }
 
 // Complexité : quatre niveaux, montrés par des barres qui montent.
-const EFFORT_NAMES = { 1: 'Facile', 3: 'Moyen', 5: 'Difficile', 8: 'Très difficile' };
+const EFFORT_NAMES = { 1: 'Facile', 3: 'Moyen', 5: 'Difficile', 8: 'Très difficile', 13: 'Exceptionnel' };
 const effortBars = (effort) => h('span', { class: 'effort', 'aria-hidden': 'true' }, ...c.EFFORTS.map((x) => h('i', { class: x <= effort && 'on' })));
 
 const EVERY_DAYS = { day: '1 j', week: '7 j', month: '30 j', quarter: '90 j' };
@@ -846,6 +884,9 @@ function habitMenu(habit, day, held) {
   const now = c.periodStart(day, habit.period) === c.periodStart(c.dayKey(), habit.period);
   const notNow = (now ? NOT_NOW : NOT_THEN)[habit.period];
   const skip = (on) => { c.skip(state, habit, day, on); save(); };
+  const bonusDay = session ? c.bonusDay(state, habit, day, c.dayKey()) : null;
+  const asked = bonusDay && c.bonuses(state).find((x) => !x.person && x.habitId === habit.id && x.day === bonusDay);
+  const partner = state.shared.members[0]?.name;
   const item = (mark, text, action) => h('button', { class: 'menu-item', onclick: (e) => {
     if (held && e.detail) return;
     sheet.close();
@@ -853,6 +894,11 @@ function habitMenu(habit, day, held) {
   } }, h('span', { class: 'mark', 'aria-hidden': 'true' }, mark), text);
   openSheet(`${habit.emoji} ${habit.name}`.trim(),
     h('p', { class: 'muted' }, [EVERY[habit.period], points && plural(points, 'point')].filter(Boolean).join(' · ')),
+    asked ? h('p', { class: 'muted' }, {
+      sent: `⏳ ${pts(asked.asked)} demandés, en attente de ${partner}`,
+      accepted: `⭐ ${pts(asked.asked)} pour cette fois : ${partner} est d’accord`,
+      refused: `${partner} a gardé les points habituels cette fois`,
+    }[asked.step]) : null,
     h('div', { class: 'menu', onpointerdown: () => { held = false; } },
       again ? null : item('✓', habit.goal > habit.step ? `Ajouter ${amount(habit, habit.step)}` : 'C’est fait', () => changing(habit, day, () => note(habit, day))),
       habit.direction !== 'max' && ['todo', 'late'].includes(status) ? item(h('i', { class: 'dot skip' }), notNow, () => {
@@ -860,6 +906,8 @@ function habitMenu(habit, day, held) {
         toast(`${habit.name} : ${notNow.toLowerCase()}`, () => skip(false));
       }) : null,
       status === 'skip' ? item('↺', 'Remettre à faire', () => changing(habit, day, () => skip(false))) : null,
+      bonusDay && !asked ? item('⭐', `Demander plus de points${bonusDay === day ? '' : ' (hier)'}`, () => askBonus(habit, bonusDay)) : null,
+      asked?.step === 'sent' ? item('⭐', 'Annuler la demande de points', () => { c.cancelBonus(state, asked.id); save(); toast('Demande annulée'); }) : null,
       item(drawing('stats'), 'Statistiques', () => openStats(habit.id)),
       item('›', 'Détail et réglages', () => openHabit(habit.id, day))));
 }
@@ -873,7 +921,8 @@ function habitTile(habit, day) {
   const since = c.daysSince(totals, day);
   const last = since === null ? null : c.addDays(day, -since);
   const who = last && session && c.isCommon(habit) ? contributions(habit).filter((m) => m.totals.get(last) > 0).map((m) => m.name) : [];
-  const points = pointsOf(habit);
+  const bonus = session && pointsOf(habit) ? c.bonuses(state).find((x) => x.habitId === habit.id && x.step !== 'refused' && x.day <= day && x.day >= c.periodStart(day, habit.period)) : null;
+  const points = pointsOf(habit) + (bonus ? c.extraOf(bonus) : 0);
   const ago = since === 0 ? '' : sinceText(since);
   const progress = total > 0 && !(habit.goal && total >= habit.goal) ? `${fmt(total)}${habit.goal ? ` / ${fmt(habit.goal)}` : ''}` : '';
   const sub = (done ? [ago || 'Fait', who.join(', ')] : [progress, ago]).filter(Boolean).join(' · ');
@@ -884,7 +933,7 @@ function habitTile(habit, day) {
   return h('div', { class: 'tile-box' },
     h('button', {
       class: `tile${done || status?.color === 'skip' ? ' done' : ''}`, 'data-key': `tile-${habit.id}`,
-      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}${points ? `, ${plural(points, 'point')}` : ''}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}, ${said}. ${finished ? 'Déjà fait' : `Ajouter ${amount(habit, habit.step)}`}`,
+      'aria-label': `${habit.name}, ${EVERY[habit.period]}, ${EFFORT_NAMES[habit.effort].toLowerCase()}${points ? `, ${plural(points, 'point')}${bonus ? (bonus.step === 'sent' ? ', plus de points demandés' : ' exceptionnellement') : ''}` : ''}, ${status?.label ?? 'sans objectif'}${who.length ? `, par ${who.join(', ')}` : ''}, ${said}. ${finished ? 'Déjà fait' : `Ajouter ${amount(habit, habit.step)}`}`,
       'aria-disabled': finished ? 'true' : null,
       onpointerdown: (e) => {
         if (e.button) return;
@@ -906,7 +955,7 @@ function habitTile(habit, day) {
       h('span', { class: 'top' }, h('span', { class: 'big', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
         h('span', { class: 'every' }, EVERY_DAYS[habit.period])),
       h('span', { class: `name${habit.name.includes('-') ? ' as-is' : ''}` }, habit.name),
-      points ? h('span', { class: 'points' }, pointsText(points)) : null,
+      points ? h('span', { class: 'points' }, bonus ? `${bonus.step === 'sent' ? '⏳' : '⭐'} ` : '', pointsText(points)) : null,
       h('span', { class: 'foot' }, h('span', { class: 'sub' }, sub), effortBars(habit.effort))),
     status ? h('span', { class: `dot ${status.color}` }) : null,
     // L'appui long n'existe ni au clavier ni avec VoiceOver.
@@ -1011,7 +1060,7 @@ function pushCard() {
   return card(text('Sur ce téléphone. Chacun règle les siennes.'),
     choice('urgent', 'Actions urgentes', 'Une notification par action, chaque matin'),
     choice('cursor', 'Curseur du jour', 'Le point sur vos 7 derniers jours, chaque soir'),
-    choice('thanks', 'Les mercis', 'Dès que l’autre vous en envoie un, sauf entre 22 h et 8 h'),
+    choice('thanks', 'Mercis et demandes de points', 'Dès que l’autre vous écrit ou vous répond, sauf entre 22 h et 8 h'),
     h('button', { class: 'btn', onclick: async (e) => {
       const button = e.currentTarget;
       button.disabled = true;
@@ -1163,7 +1212,7 @@ function openSheet(title, ...content) {
   sheet.replaceChildren(
     h('div', { class: 'head' }, h('h2', { id: 'sheet-title' }, title),
       h('button', { class: 'link', onclick: () => sheet.close() }, 'Fermer')),
-    ...content);
+    ...content.filter((x) => x != null && x !== false));
   sheet.setAttribute('aria-labelledby', 'sheet-title');
   if (!sheet.open) sheet.showModal();
 }
@@ -1389,7 +1438,7 @@ function openStats(id, tab = 'rhythm') {
   // Même ordre, donc mêmes couleurs, que le curseur de l'accueil.
   const people = [{ name: session?.name ?? 'Vous', totals: c.dayTotals(state, id) }, ...(pair ? c.memberTotals(state, habit) : [])]
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  if (pair && people.length < 2) people.push({ name: state.shared.members[0].name, totals: new Map() });
+  if (pair && people.length < 2) people.push({ ...state.shared.members[0], totals: new Map() });
   people.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const data = c.habitStats(habit, people, today, c.skipsOf(state, habit));
   const tabs = { rhythm: 'Rythme', calendar: 'Calendrier', ...(pair && { pair: 'À deux' }) };
@@ -1488,6 +1537,7 @@ function calendarStats(habit, data, people, today) {
 }
 
 function pairStats(habit, data, people, today) {
+  const extra = (p) => c.bonuses(state).filter((x) => x.habitId === habit.id && x.person === (p.id ?? null) && x.day >= data.months[0].start && x.day <= today).reduce((sum, x) => sum + c.extraOf(x), 0);
   const sum = data.counts[0] + data.counts[1];
   const title = data.months.length === 3 ? '3 derniers mois' : '12 derniers mois';
   if (!sum) return [h('div', { class: 'card empty' }, h('p', { class: 'muted' }, `Personne ne l’a faite sur les ${title}.`))];
@@ -1497,7 +1547,7 @@ function pairStats(habit, data, people, today) {
   const since = c.daysBetween(data.last, today);
   return [
     statCard(title, h('div', { class: 'versus' }, ...people.map((p, i) => h('span', null, h('b', null, `${data.counts[i]} fois`),
-      h('span', { class: 'sub' }, `${p.name} · ${pts(data.counts[i] * habit.effort)}`)))), split(data.counts, sum)),
+      h('span', { class: 'sub' }, `${p.name} · ${pts(data.counts[i] * habit.effort + extra(p))}`)))), split(data.counts, sum)),
     statCard('Mois par mois', ...data.months.filter((m) => data.months.length === 3 || m.counts[0] + m.counts[1]).map((m) => h('div', { class: 'month-row' },
       h('span', { class: 'muted' }, dateText(m.start, { month: 'short' })), split(m.counts, top),
       h('b', { 'aria-label': people.map((p, i) => `${p.name} ${m.counts[i]} fois`).join(', ') }, `${m.counts[0]} – ${m.counts[1]}`))), peopleLegend(people)),
