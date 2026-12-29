@@ -34,3 +34,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 26 | 25/12 | 💡 | Habitudes | Le petit merci : remercier l'autre pour une tâche faite, avec un emoji reçu en notification. | En ligne |
 | 27 | 28/12 | 💡 | Réglages | Un bouton pour réinitialiser tout l'historique, avec une confirmation validée par le partenaire. | En ligne |
 | 28 | 28/12 | 💡 | Habitudes | Demander exceptionnellement plus de points pour une tâche, avec l'accord du partenaire. | En ligne |
+| 29 | 30/12 | 💡 | Repas | Voir 5 repas en avance, et déplacer facilement un repas d'un jour à l'autre. | Visuels proposés |
