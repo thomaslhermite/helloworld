@@ -78,6 +78,14 @@ export class Store extends DurableObject {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
         visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS bonuses_rev ON bonuses (user_id, rev);
+      CREATE TABLE IF NOT EXISTS courses (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS courses_rev ON courses (user_id, rev);
+      CREATE TABLE IF NOT EXISTS recipes (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, rev INTEGER NOT NULL, updated INTEGER NOT NULL,
+        visible INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS recipes_rev ON recipes (user_id, rev);
       CREATE TABLE IF NOT EXISTS wipe_asks (couple TEXT PRIMARY KEY, id TEXT NOT NULL, user_id TEXT NOT NULL, until INTEGER NOT NULL, refused INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS wipes (id INTEGER PRIMARY KEY AUTOINCREMENT, couple TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS wipe_backup (wipe INTEGER NOT NULL, user_id TEXT NOT NULL, tbl TEXT NOT NULL, data TEXT NOT NULL);

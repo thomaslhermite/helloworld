@@ -1,9 +1,11 @@
 // Logique pure (sans DOM ni réseau) : dates, totaux, objectifs, fusion.
 
 export const PERIODS = { day: 'jour', week: 'semaine', month: 'mois', quarter: 'trimestre' };
-export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks', 'bonuses'];
+import { basics, itemKey } from './recettes.js';
+
+export const KINDS = ['habits', 'entries', 'anecdotes', 'reactions', 'todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks', 'bonuses', 'courses', 'recipes'];
 // Communs au couple : l'autre peut les modifier, sans en devenir propriétaire.
-export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks', 'bonuses'];
+export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 'skips', 'thanks', 'bonuses', 'courses', 'recipes'];
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
@@ -11,8 +13,8 @@ const SCHEMA = 16;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
-export const emptyShared = () => ({ stamp: '', ask: null, wipe: null, members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, bonuses: {} });
-export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, bonuses: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
+export const emptyShared = () => ({ stamp: '', ask: null, wipe: null, members: [], evenings: [], habits: {}, totals: [], anecdotes: {}, votes: [], todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, bonuses: {}, courses: {}, recipes: {} });
+export const emptyState = () => ({ schema: SCHEMA, habits: {}, entries: {}, anecdotes: {}, reactions: {}, todos: {}, meals: {}, categories: {}, likes: {}, challenges: {}, skips: {}, thanks: {}, bonuses: {}, courses: {}, recipes: {}, dirty: {}, cursor: 0, me: null, shared: emptyShared() });
 export const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 export const round = (n) => Math.round(n * 100) / 100;
@@ -392,8 +394,10 @@ export const mealAt = (state, at) => mealsBySlot(state).get(slotKey(at)) ?? null
 // Remplit un créneau ; `from` : le repas modifié, qui a pu changer de créneau.
 export function setMeal(state, { day, slot, text, who, out }, from) {
   const cooks = who.map((id) => (id === 'me' ? state.me ?? 'local' : id));
-  const changes = { day, slot, text, cooks, out, shared: true, deleted: false };
   const target = from ?? mealAt(state, { day, slot });
+  // Ce que j'ai déjà vaut pour ce plat-là, pas pour un autre.
+  const have = target && dishKey(target.text) === dishKey(text) ? target.have ?? [] : [];
+  const changes = { day, slot, text, cooks, out, have, shared: true, deleted: false };
   if (target) editCommon(state, 'meals', target.id, changes);
   else put(state, 'meals', { id: newId(), ...changes });
   const kept = mealAt(state, { day, slot })?.id;
@@ -422,6 +426,66 @@ export function dishes(state, count = 6) {
     seen.set(key, { text: seen.get(key)?.text ?? m.text, times: (seen.get(key)?.times ?? 0) + 1 });
   }
   return [...seen.values()].sort((a, b) => b.times - a.times).slice(0, count).map((x) => x.text);
+}
+
+// --- Ingrédients d'un plat, et courses communes ---
+const live = (state, kind) => [...new Set([...Object.keys(state[kind]), ...Object.keys(state.shared[kind])])]
+  .map((id) => newest(state[kind][id], state.shared[kind][id])).filter((x) => !x.deleted);
+const recipeOf = (state, dish) => live(state, 'recipes').filter((x) => x.dish === dish).reduce((a, b) => (a ? newest(a, b) : b), null);
+// La liste du couple pour ce plat, sinon les ingrédients de base connus.
+export const ingredients = (state, text) => recipeOf(state, dishKey(text))?.items ?? basics(text);
+export function setIngredients(state, text, items) {
+  const dish = dishKey(text);
+  const known = recipeOf(state, dish);
+  const list = items.filter((x, i) => items.findIndex((y) => itemKey(y) === itemKey(x)) === i);
+  if (known) editCommon(state, 'recipes', known.id, { items: list });
+  else put(state, 'recipes', { id: newId(), dish, items: list, shared: true, deleted: false });
+}
+// Un article par ingrédient, même si deux téléphones hors ligne l'ont ajouté chacun de leur côté.
+export function courses(state) {
+  const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
+  const out = new Map();
+  for (const x of live(state, 'courses').sort((a, b) => a.at - b.at)) {
+    const key = itemKey(x.name);
+    const same = out.get(key);
+    if (!same) out.set(key, { key, name: x.name, ids: [x.id], dishes: x.dishes, manual: x.manual, done: x.done, at: x.at, by: x.ownerId ? names.get(x.ownerId) ?? null : 'me' });
+    else Object.assign(same, { ids: [...same.ids, x.id], dishes: [...new Set([...same.dishes, ...x.dishes])], manual: same.manual || x.manual, done: same.done && x.done });
+  }
+  return [...out.values()].sort((a, b) => a.done - b.done || a.at - b.at);
+}
+const editItem = (state, item, changes) => { for (const id of item.ids) editCommon(state, 'courses', id, changes); };
+const findItem = (state, name) => courses(state).find((x) => x.key === itemKey(name));
+// `dish` : le plat pour lequel il manque ; vide si l'article est ajouté à la main.
+export function addItem(state, name, dish) {
+  const known = findItem(state, name);
+  if (!known) return void put(state, 'courses', { id: newId(), name, dishes: dish ? [dish] : [], manual: !dish, done: false, at: Date.now(), shared: true, deleted: false });
+  const before = known.done ? { dishes: [], manual: false } : known; // déjà acheté : c'est un nouveau besoin
+  editItem(state, known, { done: false, dishes: [...new Set([...before.dishes, ...(dish ? [dish] : [])])], manual: before.manual || !dish });
+}
+export const checkItem = (state, item, done) => editItem(state, item, { done });
+export const removeItems = (state, items) => { for (const x of items) editItem(state, x, { deleted: true }); };
+export const restoreItems = (state, items) => { for (const x of items) editItem(state, x, { deleted: false }); };
+
+// 'have', 'missing' ou null. Un article acheté compte comme « j'ai ».
+export function ingredientStatus(state, meal, name) {
+  if (meal.have?.includes(itemKey(name))) return 'have';
+  const item = findItem(state, name);
+  if (!item) return null;
+  return !item.done ? 'missing' : item.dishes.includes(meal.text) ? 'have' : null;
+}
+// Répondre pour un ingrédient ; `status` vide : on ne sait plus.
+export function setIngredient(state, meal, name, status) {
+  const key = itemKey(name);
+  const have = (meal.have ?? []).filter((x) => x !== key);
+  editCommon(state, 'meals', meal.id, { have: status === 'have' ? [...have, key] : have });
+  if (status === 'missing') return addItem(state, name, meal.text);
+  const item = findItem(state, name);
+  if (!item || (item.done && status === 'have')) return;
+  // Plus besoin pour ce plat : l'article reste s'il sert à un autre, ou s'il a été ajouté à la main.
+  const dishes = item.dishes.filter((x) => x !== meal.text);
+  if (dishes.length === item.dishes.length && !(status === null && !item.manual && !dishes.length)) return;
+  if (dishes.length || item.manual) editItem(state, item, { dishes });
+  else removeItems(state, [item]);
 }
 
 // « J'aime » : un par personne et par plat (le nom, sans tenir compte des majuscules), pas par soir.
@@ -989,6 +1053,7 @@ export function normalize(raw) {
       id: m.id, day: m.day, slot: m.slot, text: String(m.text ?? '').slice(0, 120), out: !!m.out,
       cooks: Array.isArray(m.cooks) ? m.cooks.filter((x) => typeof x === 'string').slice(0, 2).map((x) => x.slice(0, 64)) : [],
       shared: !!m.shared, deleted: !!m.deleted, updatedAt: m.updatedAt,
+      have: Array.isArray(m.have) ? m.have.filter((x) => typeof x === 'string').slice(0, 40).map((x) => x.slice(0, 60)) : [],
       ...(m.ownerId && { ownerId: String(m.ownerId) }),
     };
   }
@@ -1030,6 +1095,21 @@ export function normalize(raw) {
     out.bonuses[x.id] = {
       id: x.id, habitId: x.habitId.slice(0, 64), day: x.day, asked: x.asked, text: String(x.text ?? '').slice(0, 100), at: num(x.at) ? x.at : x.updatedAt,
       step: ['accepted', 'refused'].includes(x.step) ? x.step : 'sent', shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
+      ...(x.ownerId && { ownerId: String(x.ownerId) }),
+    };
+  }
+  const texts = (list, max, size) => (Array.isArray(list) ? list.filter((x) => typeof x === 'string' && x.trim()).slice(0, max).map((x) => x.slice(0, size)) : []);
+  for (const x of Object.values(raw?.courses ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.name !== 'string' || !x.name.trim()) continue;
+    out.courses[x.id] = {
+      id: x.id, name: x.name.slice(0, 60), dishes: texts(x.dishes, 10, 120), manual: !!x.manual, done: !!x.done, at: num(x.at) ? x.at : x.updatedAt,
+      shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt, ...(x.ownerId && { ownerId: String(x.ownerId) }),
+    };
+  }
+  for (const x of Object.values(raw?.recipes ?? {})) {
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.dish !== 'string') continue;
+    out.recipes[x.id] = {
+      id: x.id, dish: x.dish.slice(0, 120), items: texts(x.items, 40, 60), shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
       ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };
   }

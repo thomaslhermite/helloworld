@@ -450,3 +450,17 @@ a { color: var(--accent); }
 .meal-fly { position: fixed; z-index: 50; margin: 0; padding: 0 0 0 10px; border: 0; border-radius: 14px; background: var(--card); box-shadow: 0 10px 28px rgb(0 0 0 / .3); pointer-events: none; }
 .meal-fly .when { width: 42px; }
 .moment { margin-top: 10px; }
+.segments b { color: var(--accent); }
+.courses, .ingredients { padding-top: 4px; padding-bottom: 4px; }
+.course { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 0; text-align: left; overflow-wrap: anywhere; }
+.course + .course, .ingredient + .ingredient { border-top: 1px solid var(--line); }
+.course strong, .course .sub { display: block; }
+.course .box { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: 2px solid var(--muted); border-radius: 8px; font-weight: 700; }
+.bought .box { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.bought strong { color: var(--muted); text-decoration: line-through; }
+.ingredient { display: flex; align-items: center; gap: 6px; min-height: 56px; overflow-wrap: anywhere; }
+.ingredient input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; }
+.stock { flex: none; min-height: 44px; padding: 0 11px; border: 1.5px solid var(--line); border-radius: 11px; font-size: 14px; font-weight: 600; }
+.stock.have[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.stock.missing[aria-pressed=true] { border-color: var(--todo); background: var(--todo); color: var(--on-accent); }
+.in-courses { margin: 12px 0; font-size: 15px; font-weight: 600; }

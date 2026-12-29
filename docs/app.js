@@ -1864,12 +1864,93 @@ function redoList() {
 }
 
 const DAYS_AHEAD = 5;
+let mealView = 'meals'; // ou 'courses'
 function mealsScreen() {
+  const missing = c.courses(state).filter((x) => !x.done).length;
+  const view = (id, label, n) => h('button', { 'aria-current': mealView === id && 'true', 'data-key': `view-${id}`, onclick: () => { mealView = id; render(); scrollTo(0, 0); } }, label, n ? h('b', null, ` ${n}`) : null);
+  return [h('h1', null, 'Repas'),
+    h('nav', { class: 'segments', 'aria-label': 'Repas et courses' }, view('meals', 'Repas'), view('courses', 'Courses', missing)),
+    ...(mealView === 'courses' ? coursesList() : mealsList())];
+}
+function coursesList() {
+  const list = c.courses(state);
+  const bought = list.filter((x) => x.done);
+  return [
+    list.length ? h('div', { class: 'card courses' }, ...list.map((x) => h('button', {
+      class: `course${x.done ? ' bought' : ''}`, role: 'checkbox', 'aria-checked': String(x.done), 'data-key': `course-${x.key}`,
+      onclick: () => { c.checkItem(state, x, !x.done); save(); },
+    }, h('span', { class: 'box', 'aria-hidden': 'true' }, x.done ? '✓' : ''),
+    h('span', { class: 'grow' }, h('strong', null, x.name),
+      h('span', { class: 'sub' }, x.dishes.length ? x.dishes.join(', ') : x.by && session ? `Ajouté par ${x.by === 'me' ? 'vous' : x.by}` : '')))))
+      : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Rien à acheter. Touchez un repas à venir pour dire ce qu’il manque, ou ajoutez un article.')),
+    h('button', { class: 'btn primary', onclick: addCourse }, 'Ajouter un article'),
+    bought.length ? h('button', { class: 'btn', onclick: () => {
+      c.removeItems(state, bought);
+      save();
+      toast(plural(bought.length, 'article') + (bought.length > 1 ? ' retirés' : ' retiré'), () => { c.restoreItems(state, bought); save(); });
+    } }, bought.length > 1 ? 'Retirer les articles cochés' : 'Retirer l’article coché') : null,
+  ].filter(Boolean);
+}
+const namesIn = (text) => text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1));
+function addCourse() {
+  const input = h('input', { name: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Café, papier toilette' });
+  openSheet('Ajouter un article', h('form', { onsubmit: (e) => {
+    e.preventDefault();
+    const names = namesIn(input.value);
+    if (!names.length) return void input.focus();
+    for (const x of names) c.addItem(state, x.slice(0, 60));
+    save();
+    input.value = '';
+    input.focus();
+    toast(`${names.join(', ')} : dans les courses`);
+  } }, field('Quoi', input), h('p', { class: 'muted' }, 'Pour en ajouter plusieurs, séparez-les par une virgule.'), h('button', { class: 'btn primary' }, 'Ajouter')));
+}
+
+// La fiche d'un repas prévu : ce qu'on a, ce qu'il manque. `sorting` : on retire des ingrédients de la liste.
+function openMeal(at, sorting = false) {
+  const meal = c.mealAt(state, at);
+  if (!meal) return sheet.close();
+  const names = c.ingredients(state, meal.text);
+  const cooks = couple().filter((p) => meal.who.includes(p.id)).map((p) => p.name);
+  const again = (key, next = sorting) => {
+    const y = sheet.scrollTop;
+    save();
+    openMeal(at, next);
+    sheet.scrollTop = y;
+    if (key) [...sheet.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key)?.focus({ preventScroll: true });
+  };
+  const missing = names.filter((x) => c.ingredientStatus(state, meal, x) === 'missing');
+  const row = (name) => {
+    const status = c.ingredientStatus(state, meal, name);
+    const choice = (value, label) => h('button', { class: `stock ${value}`, 'aria-pressed': String(status === value), 'aria-label': `${label} : ${name}`, 'data-key': `${value}-${name}`,
+      onclick: () => { c.setIngredient(state, meal, name, status === value ? null : value); again(`${value}-${name}`); } }, label);
+    return h('div', { class: 'ingredient' }, h('strong', { class: 'grow' }, name),
+      ...(sorting ? [h('button', { class: 'icon', 'aria-label': `Retirer ${name}`, onclick: () => { c.setIngredients(state, meal.text, names.filter((x) => x !== name)); again(); } }, '×')]
+        : [choice('have', 'J’ai'), choice('missing', 'Il manque')]));
+  };
+  const input = h('input', { name: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Ajouter un ingrédient', 'aria-label': 'Ajouter un ingrédient', 'data-key': 'add-ingredient' });
+  openSheet(meal.text,
+    h('p', { class: 'muted' }, [slotName(at), cooks.length ? `${cooks.join(' et ')} ${cooks.length > 1 ? 'préparent' : 'prépare'}` : ''].filter(Boolean).join(' · ')),
+    h('h2', null, 'Ingrédients'),
+    h('div', { class: 'card ingredients' }, ...names.map(row),
+      names.length ? null : h('p', { class: 'muted' }, 'Je ne connais pas ce plat. Ajoutez ses ingrédients une fois : ils seront proposés la prochaine fois.'),
+      h('form', { class: 'ingredient', onsubmit: (e) => {
+        e.preventDefault();
+        const added = namesIn(input.value).map((x) => x.slice(0, 60));
+        if (!added.length) return;
+        c.setIngredients(state, meal.text, [...names, ...added]);
+        again('add-ingredient', false);
+      } }, input, h('button', { class: 'stock' }, 'Ajouter'))),
+    h('p', { class: 'in-courses', role: 'status' }, missing.length ? `🛒 Dans vos courses : ${missing.join(', ').toLowerCase()}` : ''),
+    names.length ? h('button', { class: 'btn', onclick: () => again(null, !sorting) }, sorting ? 'Terminé' : 'Retirer des ingrédients') : null,
+    h('button', { class: 'btn', onclick: () => editMeal(at, meal) }, 'Modifier le repas'));
+}
+function mealsList() {
   const likers = c.likers(state);
   const line = (at, name, empty) => {
     const meal = c.mealAt(state, at);
     const past = c.isPast(at);
-    const row = h('button', { class: 'meal', 'data-key': `meal-${at.day}-${at.slot}`, onclick: () => editMeal(at, meal) },
+    const row = h('button', { class: 'meal', 'data-key': `meal-${at.day}-${at.slot}`, onclick: () => (meal && !past && !meal.out ? openMeal(at) : editMeal(at, meal)) },
       h('span', { class: 'when' }, name), h('strong', { class: meal ? '' : 'add' }, meal?.text ?? `+ ${empty}`), mealFaces(meal));
     return h('div', { class: 'meal-row', 'data-drop': past ? null : `${at.day} ${at.slot}` }, row,
       !meal ? null : past ? heartButton(meal, likers) : mealGrip(at, meal));
@@ -1877,7 +1958,6 @@ function mealsScreen() {
   const next = c.slots(DAYS_AHEAD);
   const linked = [...c.liveHabits(state), ...c.sharedHabits(state)].some((x) => x.meals);
   return [
-    h('h1', null, 'Repas'),
     h('h2', null, 'À venir'),
     ...next.map((soir) => {
       const midi = { day: soir.day, slot: 'dejeuner' };

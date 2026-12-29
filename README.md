@@ -118,6 +118,9 @@ Les trois traits d'un repas à venir le font glisser vers un autre moment ; si l
 Noter le repas et toucher la tuile le même jour ne compte pas deux fois. Tout l'historique est conservé.
 Chacun met son cœur sur un repas mangé. Un plat aimé, pas refait depuis 30 jours ni déjà prévu, revient dans « À refaire ? ».
 
+Toucher un repas à venir montre ses ingrédients de base : « J'ai » ou « Il manque ». Ce qui manque va dans **Courses**, liste commune à cocher, où l'on peut aussi
+ajouter des articles. Les plats courants sont dans `docs/recettes.js` ; pour les autres, les ingrédients saisis une fois sont retenus pour le couple.
+
 ## Anecdotes
 
 Onglet **Anecdotes** : dicter ou écrire un moment, et choisir de le partager ou non (partagé par défaut).

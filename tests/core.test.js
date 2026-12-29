@@ -552,3 +552,36 @@ test('midis et déplacement : échange sans rien écraser, points des midis', ()
   assert.equal(c.shares(s, 'Moi', hier, hier).find((p) => !p.id).points, 6);
   assert.deepEqual(c.pastSlots(s, 2, new Date(`${c.dayKey()}T09:00`)).map((x) => c.mealAt(s, x)?.text ?? null), ['Riz', 'Tarte', null]);
 });
+
+test('ingrédients : j’ai, il manque, courses communes', () => {
+  const s = { ...c.emptyState(), me: 'moi' };
+  s.shared.members = [{ id: 'elle', name: 'Julie' }];
+  const at = { day: c.addDays(c.dayKey(), 1), slot: 'soir' }, other = { ...at, slot: 'dejeuner' };
+  const meal = () => c.mealAt(s, at), list = () => c.courses(s).map((x) => [x.name, x.dishes.join('+'), x.done]);
+  const status = (n, m = meal()) => c.ingredientStatus(s, m, n);
+  c.setMeal(s, { ...at, text: 'Gratin dauphinois', who: [], out: false });
+  c.setMeal(s, { ...other, text: 'Quiche', who: [], out: false });
+  assert.ok(c.ingredients(s, 'gratin  dauphinois').includes('Crème'));
+  c.setIngredient(s, meal(), 'Lait', 'have'); c.setIngredient(s, meal(), 'Crème', 'missing'); c.setIngredient(s, c.mealAt(s, other), 'crèmes', 'missing');
+  assert.deepEqual([status('Lait'), status('Crème'), status('Ail')], ['have', 'missing', null]);
+  assert.deepEqual(list(), [['Crème', 'Gratin dauphinois+Quiche', false]]);
+  c.setIngredient(s, meal(), 'Crème', 'have'); // encore utile pour l'autre plat
+  assert.deepEqual([status('Crème'), list()], ['have', [['Crème', 'Quiche', false]]]);
+  c.setIngredient(s, c.mealAt(s, other), 'Crème', null);
+  assert.deepEqual(list(), []);
+  c.setIngredient(s, meal(), 'Ail', 'missing'); c.checkItem(s, c.courses(s)[0], true);
+  assert.deepEqual([status('Ail'), status('Ail', c.mealAt(s, other))], ['have', null], 'acheté');
+  c.addItem(s, 'Café'); c.setIngredient(s, meal(), 'café', 'missing'); c.setIngredient(s, meal(), 'café', null);
+  assert.deepEqual(list(), [['Café', '', false], ['Ail', 'Gratin dauphinois', true]], 'ajouté à la main : reste');
+  const bought = c.courses(s).filter((x) => x.done);
+  c.removeItems(s, bought); assert.equal(list().length, 1); c.restoreItems(s, bought); assert.equal(list().length, 2);
+  // la même chose ajoutée hors ligne par l'autre : une seule ligne, cochée des deux côtés
+  s.shared.courses.x = { ...Object.values(s.courses).find((x) => x.name === 'Café'), id: 'x', ownerId: 'elle', name: 'café' };
+  assert.equal(list().length, 2); c.checkItem(s, c.courses(s).find((x) => x.key === 'cafe'), true); assert.ok(c.courses(s).every((x) => x.done));
+  // plat inconnu, puis retenu ; changer de plat oublie « j'ai »
+  assert.deepEqual(c.ingredients(s, 'Machin'), []); c.setIngredients(s, 'Machin', ['Truc', 'truc', 'Sel']); assert.deepEqual(c.ingredients(s, 'machin'), ['Truc', 'Sel']);
+  c.setMeal(s, { ...at, text: 'Gratin dauphinois', who: ['me'], out: false }, meal()); assert.equal(status('Lait'), 'have');
+  c.setMeal(s, { ...at, text: 'Pizza', who: [], out: false }, meal()); assert.equal(status('Lait'), null);
+  const back = c.normalize(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual([back.courses, back.recipes, back.meals], [s.courses, s.recipes, s.meals]);
+});
