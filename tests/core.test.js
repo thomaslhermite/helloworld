@@ -527,3 +527,28 @@ test('petit merci : un par tâche et par jour, trois au plus, sans effet sur les
   assert.deepEqual(c.shares(s, 'Moi', hier, today).map((p) => p.points), points);
   assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).thanks, s.thanks);
 });
+
+test('midis et déplacement : échange sans rien écraser, points des midis', () => {
+  const s = { ...c.emptyState(), me: 'moi' };
+  s.shared.members = [{ id: 'elle', name: 'Julie' }];
+  const at = (day, slot = 'soir') => ({ day, slot });
+  const [d1, d2] = [c.addDays(c.dayKey(), 1), c.addDays(c.dayKey(), 2)];
+  c.setMeal(s, { ...at(d1), text: 'Pâtes', who: ['me'], out: false });
+  c.setMeal(s, { ...at(d2, 'dejeuner'), text: 'Soupe', who: ['elle'], out: false });
+  const text = (x) => { const m = c.mealAt(s, x); return m && `${m.text} ${m.who}`; };
+  c.moveMeal(s, at(d1), at(d2, 'dejeuner'));
+  assert.deepEqual([text(at(d1)), text(at(d2, 'dejeuner'))], ['Soupe elle', 'Pâtes me']);
+  c.moveMeal(s, at(d2, 'dejeuner'), at(d2));
+  assert.deepEqual([text(at(d1)), text(at(d2, 'dejeuner')), text(at(d2))], ['Soupe elle', null, 'Pâtes me']);
+  c.moveMeal(s, at(d2), at(d2)); c.moveMeal(s, at(c.addDays(d2, 1)), at(d1)); // sur place, ou place vide : rien
+  assert.deepEqual([text(at(d1)), text(at(d2))], ['Soupe elle', 'Pâtes me']);
+  assert.deepEqual(c.normalize(JSON.parse(JSON.stringify(s))).meals, s.meals);
+  // hier : un midi et un soir préparés comptent deux fois
+  const hier = c.addDays(c.dayKey(), -1);
+  s.habits.r = habit({ id: 'r', name: 'Préparer le repas', meals: true, recurring: true, shared: true, effort: 3, createdDay: hier });
+  c.setMeal(s, { ...at(hier), text: 'Riz', who: ['me'], out: false });
+  c.setMeal(s, { ...at(hier, 'dejeuner'), text: 'Tarte', who: ['me'], out: false });
+  c.setMeal(s, { ...at(c.addDays(hier, -3), 'dejeuner'), text: 'Vieux', who: [], out: false });
+  assert.equal(c.shares(s, 'Moi', hier, hier).find((p) => !p.id).points, 6);
+  assert.deepEqual(c.pastSlots(s, 2, new Date(`${c.dayKey()}T09:00`)).map((x) => c.mealAt(s, x)?.text ?? null), ['Riz', 'Tarte', null]);
+});

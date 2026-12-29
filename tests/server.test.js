@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import * as c from '../docs/core.js';
 import { afterNight } from '../src/evenings.js';
 
+process.env.TZ = 'Europe/Paris'; // le serveur compte les jours à Paris
 const BASE = 'http://localhost:8799';
 const dir = mkdtempSync(join(tmpdir(), 'habitudes-'));
 let server;

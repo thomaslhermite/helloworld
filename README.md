@@ -112,8 +112,9 @@ Ce qui n'est pas partagé n'est jamais envoyé aux autres membres.
 
 ## Repas
 
-Onglet **Repas**, commun au couple : les 3 prochains repas du soir et les 2 derniers, avec qui prépare.
-À 21 h, un repas prévu devient un repas mangé et coche la tâche **Préparer le repas** de qui l'a préparé.
+Onglet **Repas**, commun au couple : les 5 prochains soirs, les midis ajoutés à la demande et les derniers repas, avec qui prépare.
+Les trois traits d'un repas à venir le font glisser vers un autre moment ; si la place est prise, les deux repas s'échangent.
+À 14 h pour le midi et à 21 h pour le soir, un repas prévu devient un repas mangé et coche la tâche **Préparer le repas** de qui l'a préparé.
 Noter le repas et toucher la tuile le même jour ne compte pas deux fois. Tout l'historique est conservé.
 Chacun met son cœur sur un repas mangé. Un plat aimé, pas refait depuis 30 jours ni déjà prévu, revient dans « À refaire ? ».
 

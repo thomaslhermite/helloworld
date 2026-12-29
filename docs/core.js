@@ -7,7 +7,7 @@ export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 's
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 15;
+const SCHEMA = 16;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
@@ -347,21 +347,25 @@ export function moveCategory(state, key, step) {
 // `cooks` : identifiants des comptes qui préparent ; 'local' = la personne qui l'a noté sans compte.
 // `out` : restaurant ou livraison.
 
-// Seul le soir est suivi. Valeur : heure à laquelle un repas prévu devient un repas mangé.
-export const SLOTS = { soir: 21 };
+// Valeur : heure à laquelle un repas prévu devient un repas mangé. ('midi' a servi à une ancienne version : ne pas
+// le reprendre, ses vieux repas reviendraient et changeraient les points passés.)
+export const SLOTS = { dejeuner: 14, soir: 21 };
 const SLOT_NAMES = Object.keys(SLOTS);
 const slotKey = ({ day, slot }) => `${day} ${SLOT_NAMES.indexOf(slot)}`;
 export const isPast = ({ day, slot }, now = new Date()) =>
   day < dayKey(now) || (day === dayKey(now) && now.getHours() >= SLOTS[slot]);
 
-// Les `count` créneaux à venir, ou les derniers passés (le plus récent d'abord).
+// Les `count` soirs à venir, ou les derniers passés (le plus récent d'abord). Les midis ne s'ajoutent qu'à la demande.
 export function slots(count, past = false, now = new Date()) {
-  const out = [];
-  for (let day = dayKey(now); out.length < count; day = addDays(day, past ? -1 : 1)) {
-    const list = SLOT_NAMES.map((slot) => ({ day, slot })).filter((x) => isPast(x, now) === past);
-    out.push(...(past ? list.reverse() : list));
-  }
-  return out.slice(0, count);
+  const first = { day: dayKey(now), slot: 'soir' };
+  const start = isPast(first, now) === past ? first.day : addDays(first.day, past ? -1 : 1);
+  return Array.from({ length: count }, (_, i) => ({ day: addDays(start, past ? -i : i), slot: 'soir' }));
+}
+// Les repas passés à montrer : les derniers soirs, et les midis notés depuis.
+export function pastSlots(state, count, now = new Date()) {
+  const soirs = slots(count, true, now);
+  const midis = [...mealsBySlot(state).values()].filter((m) => m.slot === 'dejeuner' && m.day >= soirs.at(-1).day && isPast(m, now));
+  return [...soirs, ...midis.map(({ day, slot }) => ({ day, slot }))].sort((a, b) => (slotKey(a) < slotKey(b) ? 1 : -1));
 }
 
 const liveMeals = (state) => [...new Set([...Object.keys(state.meals), ...Object.keys(state.shared.meals)])]
@@ -394,6 +398,17 @@ export function setMeal(state, { day, slot, text, who, out }, from) {
   else put(state, 'meals', { id: newId(), ...changes });
   const kept = mealAt(state, { day, slot })?.id;
   for (const m of liveMeals(state)) if (m.id !== kept && slotKey(m) === slotKey(changes)) editCommon(state, 'meals', m.id, { deleted: true, text: '' });
+}
+// Déplace un repas ; s'il y en a déjà un à l'arrivée, les deux échangent leurs places.
+export function moveMeal(state, from, to) {
+  const moved = mealAt(state, from), there = mealAt(state, to);
+  if (!moved || slotKey(from) === slotKey(to)) return;
+  const kept = [moved.id, there?.id];
+  for (const m of liveMeals(state)) {
+    if (!kept.includes(m.id) && [slotKey(from), slotKey(to)].includes(slotKey(m))) editCommon(state, 'meals', m.id, { deleted: true, text: '' });
+  }
+  editCommon(state, 'meals', moved.id, { day: to.day, slot: to.slot });
+  if (there) editCommon(state, 'meals', there.id, { day: from.day, slot: from.slot });
 }
 export function removeMeal(state, at) {
   for (const m of liveMeals(state)) if (slotKey(m) === slotKey(at)) editCommon(state, 'meals', m.id, { deleted: true, text: '' });

@@ -1810,12 +1810,12 @@ function swipe(card, go) {
 
 // --- Repas ---
 
-function slotName({ day }) {
+function dayName(day, today = 'Aujourd’hui', weekday = 'short') {
   const n = c.daysBetween(c.dayKey(), day);
-  if (n === 0) return 'Ce soir';
-  const name = n === 1 ? 'Demain' : n === -1 ? 'Hier' : Math.abs(n) < 7 ? dateText(day, { weekday: 'short' }) : short(day);
+  const name = n === 0 ? today : n === 1 ? 'Demain' : n === -1 ? 'Hier' : Math.abs(n) < 7 ? dateText(day, { weekday, ...(weekday === 'long' && { day: 'numeric' }) }) : short(day);
   return name[0].toUpperCase() + name.slice(1);
 }
+const slotName = ({ day, slot }) => (slot === 'soir' ? dayName(day, 'Ce soir') : dayName(day, 'Ce') + ' midi');
 // Même ordre et mêmes couleurs que le curseur de l'accueil.
 const couple = () => [{ id: 'me', name: session?.name ?? 'Moi' }, ...state.shared.members].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 
@@ -1836,7 +1836,7 @@ function heartButton(meal, likers) {
   const mine = who.includes('me');
   const names = couple().filter((p) => who.includes(p.id)).map((p) => p.name).join(' et ');
   return h('button', {
-    class: `like${mine ? ' mine' : ''}`, 'aria-pressed': String(mine), 'data-key': `like-${meal.day}`,
+    class: `like${mine ? ' mine' : ''}`, 'aria-pressed': String(mine), 'data-key': `like-${meal.day}-${meal.slot}`,
     'aria-label': `J’aime ${meal.text}${names ? `, aimé par ${names}` : ''}`,
     onclick: () => { c.like(state, meal.text, !mine); save(); },
   }, h('span', { 'aria-hidden': 'true' }, mine ? '♥' : '♡'), who.length ? h('small', null, who.length) : null);
@@ -1863,46 +1863,125 @@ function redoList() {
     h('button', { class: 'plan', 'aria-label': `Prévoir ${x.text}`, onclick: () => plan(x) }, 'Prévoir'))))];
 }
 
+const DAYS_AHEAD = 5;
 function mealsScreen() {
-  const meals = c.mealsBySlot(state);
   const likers = c.likers(state);
-  const line = (at, empty) => {
-    const meal = meals.get(`${at.day} ${Object.keys(c.SLOTS).indexOf(at.slot)}`);
+  const line = (at, name, empty) => {
+    const meal = c.mealAt(state, at);
+    const past = c.isPast(at);
     const row = h('button', { class: 'meal', 'data-key': `meal-${at.day}-${at.slot}`, onclick: () => editMeal(at, meal) },
-      h('span', { class: 'when' }, slotName(at)), h('strong', { class: meal ? '' : 'add' }, meal?.text ?? `+ ${empty}`), mealFaces(meal));
-    return meal && c.isPast(at) ? h('div', { class: 'meal-row' }, row, heartButton(meal, likers)) : row;
+      h('span', { class: 'when' }, name), h('strong', { class: meal ? '' : 'add' }, meal?.text ?? `+ ${empty}`), mealFaces(meal));
+    return h('div', { class: 'meal-row', 'data-drop': past ? null : `${at.day} ${at.slot}` }, row,
+      !meal ? null : past ? heartButton(meal, likers) : mealGrip(at, meal));
   };
-  const next = c.slots(3);
+  const next = c.slots(DAYS_AHEAD);
   const linked = [...c.liveHabits(state), ...c.sharedHabits(state)].some((x) => x.meals);
   return [
-    h('h1', null, 'Repas du soir'),
+    h('h1', null, 'Repas'),
     h('h2', null, 'À venir'),
-    h('div', { class: 'card meals' }, ...next.map((at) => line(at, 'Prévoir un repas'))),
+    ...next.map((soir) => {
+      const midi = { day: soir.day, slot: 'dejeuner' };
+      const planned = c.mealAt(state, midi), over = c.isPast(midi);
+      const name = dayName(soir.day, 'Aujourd’hui', 'long');
+      const free = !planned && !over;
+      return h('div', { class: 'card meals' },
+        h('div', { class: 'meal-head', 'data-drop': free ? `${midi.day} ${midi.slot}` : null }, h('h3', null, name),
+          free ? h('button', { class: 'add-lunch', 'data-key': `lunch-${soir.day}`, 'aria-label': `Prévoir un midi : ${name}`, onclick: () => editMeal(midi) }, '+ Midi') : null),
+        planned && !over ? line(midi, 'Midi') : null, line(soir, 'Soir', 'Prévoir un repas'));
+    }),
+    h('p', { class: 'muted note' }, 'Pour déplacer un repas, glissez-le par ses trois traits. Si la place est prise, les deux repas s’échangent.'),
     ...redoList(),
-    h('h2', null, 'Ces 2 derniers soirs'),
-    h('div', { class: 'card meals' }, ...c.slots(2, true).map((at) => line(at, 'Noter ce repas'))),
+    h('h2', null, 'Derniers repas'),
+    h('div', { class: 'card meals' }, ...c.pastSlots(state, 2).map((at) => line(at, slotName(at), 'Noter ce repas'))),
     h('button', { class: 'btn primary', onclick: () => editMeal(next.find((at) => !c.mealAt(state, at)) ?? next[0]) }, 'Ajouter un repas'),
-    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 21 h, et coche « Préparer le repas » pour qui l’a préparé.')
+    linked ? h('p', { class: 'muted note' }, 'Un repas prévu passe dans les repas mangés à 14 h le midi et à 21 h le soir, et coche « Préparer le repas » pour qui l’a préparé.')
       : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Pour que les repas comptent dans les points, ajoutez la tâche « Préparer le repas ». Elle se cochera toute seule.'),
         h('button', { class: 'btn', onclick: () => editHabit(null, IDEAS.find((x) => x.name === c.MEAL_HABIT)) }, 'Ajouter la tâche')),
   ];
 }
 
+// La poignée d'un repas : glisser le déplace ; un simple toucher (ou VoiceOver) ouvre la feuille où changer le jour.
+function mealGrip(at, meal) {
+  const key = `${at.day} ${at.slot}`;
+  let start = null, fly = null, y = 0, target = null, dragged = false;
+  const find = () => [...main.querySelectorAll('[data-drop]')].find((el) => {
+    const box = el.getBoundingClientRect();
+    return y >= box.top && y < box.bottom && el.dataset.drop !== key;
+  }) ?? null;
+  const follow = () => {
+    if (!fly) return;
+    // Près d'un bord, la page défile pour atteindre les autres jours.
+    if (y < 80) scrollBy(0, -7);
+    else if (y > innerHeight - 120) scrollBy(0, 7);
+    fly.style.transform = `translateY(${y - start.y}px)`;
+    const over = find();
+    if (over !== target) {
+      target?.classList.remove('drop-here');
+      over?.classList.add('drop-here');
+      target = over;
+    }
+    requestAnimationFrame(follow);
+  };
+  const end = () => {
+    const to = target?.dataset.drop.split(' ');
+    fly?.remove();
+    target?.classList.remove('drop-here');
+    main.querySelector('.lifted')?.classList.remove('lifted');
+    start = fly = target = null;
+    return to && { day: to[0], slot: to[1] };
+  };
+  return h('button', {
+    class: 'grip', 'data-key': `grip-${key}`, 'aria-label': `Déplacer ${meal.text}`,
+    onclick: () => { if (dragged) dragged = false; else editMeal(at, meal); },
+    oncontextmenu: (e) => e.preventDefault(),
+    onpointerdown: (e) => {
+      if (e.button || !e.isPrimary) return;
+      dragged = false;
+      y = e.clientY;
+      start = { y };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onpointermove: (e) => {
+      if (!start) return;
+      y = e.clientY;
+      if (fly || Math.abs(y - start.y) < 6) return;
+      const row = e.currentTarget.closest('.meal-row');
+      const box = row.getBoundingClientRect();
+      dragged = true;
+      fly = row.cloneNode(true);
+      fly.className = 'meal-row meal-fly';
+      fly.setAttribute('aria-hidden', 'true');
+      Object.assign(fly.style, { top: `${box.top}px`, left: `${box.left}px`, width: `${box.width}px` });
+      row.classList.add('lifted');
+      document.body.append(fly);
+      follow();
+    },
+    onpointercancel: end,
+    onpointerup: () => {
+      target = fly && find();
+      const to = end();
+      if (!to) return;
+      if (c.isPast(to) || c.isPast(at)) return void toast('Ce repas est déjà passé'); // l'heure a tourné pendant le geste
+      const there = c.mealAt(state, to);
+      c.moveMeal(state, at, to);
+      save();
+      toast(there ? `${meal.text} et ${there.text} : échangés` : `${meal.text} : ${slotName(to).toLowerCase()}`, () => { c.moveMeal(state, to, at); save(); });
+    },
+  }, h('span', { 'aria-hidden': 'true' }));
+}
 const chips = (name, options, value) => h('div', { class: 'chips' }, ...options.map(([v, label]) => h('label', null,
   h('input', { type: 'radio', name, value: v, checked: v === value }), h('span', null, label))));
 
 function editMeal(at, meal) {
   const people = couple();
-  const keyOf = (x) => `${x.day} ${x.slot}`;
-  const options = [...new Map([at, ...c.slots(3)].map((x) => [keyOf(x), x])).values()].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
+  const days = [...new Set([at.day, ...c.slots(DAYS_AHEAD).map((x) => x.day)])].sort();
   const other = h('div', { class: 'other', hidden: true }, h('input', { type: 'date', name: 'day', value: at.day, 'aria-label': 'Jour' }));
   const text = h('input', { name: 'text', maxlength: 120, autocomplete: 'off', value: meal?.text });
   const error = h('p', { class: 'error', role: 'alert' });
   const replaces = h('p', { class: 'muted', role: 'status' });
   const chosen = (form) => {
     const f = new FormData(form);
-    const [day, slot] = f.get('when') === 'other' ? [f.get('day'), at.slot] : f.get('when').split(' ');
-    return { day, slot };
+    return { day: f.get('when') === 'other' ? f.get('day') : f.get('when'), slot: f.get('slot') };
   };
   const cook = !meal ? '' : meal.out ? 'out' : meal.who.filter(Boolean).length > 1 ? 'all' : meal.who.find((id) => people.some((p) => p.id === id)) ?? '';
   const names = c.dishes(state);
@@ -1913,7 +1992,7 @@ function editMeal(at, meal) {
         const form = e.currentTarget;
         other.hidden = new FormData(form).get('when') !== 'other';
         const there = c.mealAt(state, chosen(form));
-        replaces.textContent = there && there.id !== meal?.id ? `Remplacera « ${there.text} ».` : '';
+        replaces.textContent = !there || there.id === meal?.id ? '' : meal ? `Échangera sa place avec « ${there.text} ».` : `Remplacera « ${there.text} ».`;
       },
       onsubmit: (e) => {
         e.preventDefault();
@@ -1922,13 +2001,15 @@ function editMeal(at, meal) {
         const who = new FormData(e.target).get('who');
         if (!day) return void (error.textContent = 'Choisissez un jour.');
         if (!value) return void (error.textContent = 'Écrivez ce que vous mangez.');
+        if (meal) c.moveMeal(state, at, { day, slot });
         c.setMeal(state, { day, slot, text: value, out: who === 'out', who: who === 'all' ? people.map((p) => p.id) : !who || who === 'out' ? [] : [who] }, meal);
         save();
         sheet.close();
         toast('Repas enregistré');
       },
     },
-      h('fieldset', null, h('legend', null, 'Quand'), chips('when', [...options.map((x) => [keyOf(x), slotName(x)]), ['other', 'Autre…']], keyOf(at)), other, replaces),
+      h('fieldset', null, h('legend', null, 'Quand'), chips('when', [...days.map((x) => [x, dayName(x)]), ['other', 'Autre…']], at.day), other,
+        h('div', { class: 'moment' }, chips('slot', [['dejeuner', 'Midi'], ['soir', 'Soir']], at.slot)), replaces),
       field('Quoi', text),
       names.length ? h('div', { class: 'dishes' }, h('p', { class: 'muted' }, 'Déjà notés :'),
         h('div', { class: 'chips' }, ...names.map((n) => h('button', { type: 'button', onclick: () => { text.value = n; } }, n)))) : '',
@@ -2200,8 +2281,9 @@ let lastSlot = '';
 setInterval(() => {
   if (document.hidden) return;
   syncNow();
-  const { day, slot } = c.slots(1)[0]; // l'heure d'un repas vient de passer : les listes et les points changent
-  if (lastSlot !== day + slot && !sheet.open) { lastSlot = day + slot; render(); }
+  // L'heure d'un repas vient de passer : les listes et les points changent.
+  const now = c.dayKey() + Object.keys(c.SLOTS).filter((slot) => c.isPast({ day: c.dayKey(), slot })).join();
+  if (lastSlot !== now && !sheet.open) { lastSlot = now; render(); }
 }, 60000); // saisies des autres membres
 
 if (invitation) tab = 'account';
