@@ -36,4 +36,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 28 | 28/12 | 💡 | Habitudes | Demander exceptionnellement plus de points pour une tâche, avec l'accord du partenaire. | En ligne |
 | 29 | 30/12 | 💡 | Repas | Voir 5 repas en avance, ajouter les midis, et déplacer facilement un repas d'un jour à l'autre. | En ligne |
 | 30 | 30/12 | 💡 | Repas | Toucher un repas propose une liste d'ingrédients de base ; ceux qui manquent s'ajoutent tout seuls aux courses. | En ligne |
-| 31 | 30/12 | 🔧 | Merci | Remplacer les trois réactions par un petit texte à envoyer à son partenaire. | Visuels proposés |
+| 31 | 30/12 | 🔧 | Merci | Remplacer les trois réactions par un petit texte à envoyer à son partenaire, avec des émoticônes. | Développé, à publier |

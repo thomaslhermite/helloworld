@@ -158,8 +158,8 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) {
 }
 
 function render() {
-  renderLater = pressing;
-  if (pressing) return;
+  renderLater = pressing || (tab === 'home' && document.activeElement === word); // on attend la fin de la saisie
+  if (renderLater) return;
   if (tab === 'habits' && document.activeElement?.classList.contains('filter')) return refreshHabits();
   const focused = document.activeElement?.dataset?.key;
   tabs.replaceChildren(...Object.entries(TABS).map(([id, label]) => h('button', {
@@ -451,7 +451,7 @@ async function answerWipe(action, done, id) {
   await syncNow();
   render();
 }
-const wipeLists = () => [['Effacé pour vous deux', 'Tout ce qui a été coché, et les points', 'Le curseur, sa courbe et les séries', 'Les statistiques, les défis, les mercis', 'Les repas passés'],
+const wipeLists = () => [['Effacé pour vous deux', 'Tout ce qui a été coché, et les points', 'Le curseur, sa courbe et les séries', 'Les statistiques, les défis, les petits mots', 'Les repas passés'],
   ['Gardé', 'Vos habitudes et leurs réglages, vos suivis Perso', 'Les tâches à faire et les anecdotes', 'Les repas à venir, vos deux comptes']]
   .flatMap(([title, ...items]) => [h('p', { class: 'wipe-title' }, title), h('ul', { class: 'wipe-list' }, ...items.map((x) => h('li', null, x)))]);
 
@@ -527,41 +527,37 @@ function askBonus(habit, day) {
   h('button', { class: 'btn primary' }, `Demander à ${name}`)));
 }
 
-// --- Le petit merci ---
-let rethank = null; // le merci envoyé dont on change l'emoji
-function receivedThanks(today) {
-  return c.thanksReceived(state).slice(0, 3).map((x) => h('div', { class: 'card thanks-got' },
-    h('span', { class: 'thanks-icon', 'aria-hidden': 'true' }, x.emoji),
-    h('span', { class: 'grow' }, h('strong', null, `${x.from} vous dit merci`),
-      h('span', { class: 'sub' }, [x.habit?.name, relativeDay(x.day)].filter(Boolean).join(' · '))),
-    h('button', { class: 'icon', 'aria-label': `Fermer le merci de ${x.from}`, 'data-key': `got-${x.id}`, onclick: () => { c.closeThanks(state, x.id); save(); } }, '×')));
+// --- Le petit mot ---
+const SMILEYS = ['❤️', '😘', '🥰', '😂', '😉', '🤗', '🙏', '👏', '💪', '🎉', '🌹', '☕'];
+// Toujours le même champ : l'accueil peut se redessiner sans perdre le texte commencé.
+const word = h('textarea', { rows: 2, maxlength: c.WORD_MAX, 'data-key': 'word', onblur: () => setTimeout(() => { if (renderLater) render(); }, 80) });
+function receivedWords() {
+  return c.wordsReceived(state).slice(0, 3).map((x) => h('div', { class: 'card word-got' },
+    h('span', { class: 'thanks-icon', 'aria-hidden': 'true' }, '💌'),
+    h('div', { class: 'grow' }, h('strong', null, `${x.from} vous écrit`), h('p', null, x.text),
+      h('span', { class: 'sub' }, `${relativeDay(c.dayKey(new Date(x.at)))}, ${new Date(x.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`),
+      h('button', { class: 'link', onclick: () => { word.scrollIntoView({ block: 'center' }); word.focus(); } }, 'Répondre')),
+    h('button', { class: 'icon', 'aria-label': `Fermer le mot de ${x.from}`, 'data-key': `got-${x.id}`, onclick: () => { c.closeThanks(state, x.id); save(); } }, '×')));
 }
-function thanksCard(today) {
-  if (!session || state.shared.members.length !== 1) return [];
-  const list = c.toThank(state, today);
-  if (!list.length) return [];
+function wordCard() {
+  if (!session || state.shared.members.length !== 1) { word.value = ''; return []; }
   const { name } = state.shared.members[0];
-  return [h('h2', null, `Dire merci à ${name}`), h('div', { class: 'card thanks' }, ...list.map(({ habit, day, sent }) => {
-    const key = `${day}-${habit.id}`;
-    const send = (emoji) => {
-      const before = sent?.emoji;
-      rethank = null;
-      if (emoji === before) return render();
-      c.thank(state, habit.id, day, emoji);
-      save();
-      party(emoji, document.body);
-      toast(before ? 'Emoji changé' : `Merci envoyé à ${name}`, () => { c.thank(state, habit.id, day, before); save(); });
-    };
-    return h('div', { class: 'thanks-row' },
-      h('span', { class: 'thanks-icon', 'aria-hidden': 'true' }, habit.emoji),
-      h('span', { class: 'grow' }, h('strong', null, habit.name), h('span', { class: 'sub' }, relativeDay(day))),
-      sent && rethank !== key
-        ? h('button', { class: 'thanks-sent', 'data-key': `sent-${key}`, 'aria-label': `Merci envoyé : ${sent.emoji}. Changer d’emoji`, onclick: () => { rethank = key; render(); } },
-          h('span', { class: 'on' }, sent.emoji), h('span', { class: 'sub' }, 'Envoyé'))
-        : h('span', { class: 'thanks-choice' }, ...c.THANKS.map((emoji) => h('button', {
-          class: emoji === sent?.emoji && 'on', 'data-key': `thank-${key}-${emoji}`, 'aria-label': `Dire merci ${emoji} pour : ${habit.name}`, onclick: () => send(emoji),
-        }, emoji))));
-  }))];
+  word.placeholder = 'Merci pour le dîner…';
+  word.setAttribute('aria-label', `Un petit mot à ${name}`);
+  return [h('h2', null, `Un petit mot à ${name}`), h('form', { class: 'card word', onsubmit: (e) => {
+    e.preventDefault();
+    const text = word.value.trim();
+    if (!text) return void word.focus();
+    const id = c.sendWord(state, text);
+    word.value = '';
+    word.blur();
+    save();
+    toast(`Envoyé à ${name} 💌`, () => { c.cancelWord(state, id); word.value ||= text; save(); });
+  } }, word,
+  h('div', { class: 'smileys' }, ...SMILEYS.map((x) => h('button', { type: 'button', 'aria-label': `Ajouter ${x}`, 'data-key': `smiley-${x}`,
+    onpointerdown: (e) => e.preventDefault(), // le clavier reste comme il est
+    onclick: () => { if (word.value.length + x.length <= c.WORD_MAX) word.setRangeText(x, word.selectionStart, word.selectionEnd, 'end'); } }, x))),
+  h('button', { class: 'btn primary' }, 'Envoyer'))];
 }
 function streakLine(today) {
   if (!session || state.shared.members.length !== 1) return null;
@@ -613,9 +609,9 @@ function homeScreen() {
     h('p', { class: 'muted date' }, dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })),
     ...wipeQuestion(),
     ...bonusQuestions(),
-    ...receivedThanks(today),
+    ...receivedWords(),
     streakLine(today) ?? '',
-    ...thanksCard(today),
+    ...wordCard(),
     emailCard() ?? '',
     h('h2', null, 'Urgent'),
     ...(urgent.length ? urgent.map((t) => h('div', { class: 'card urgent row' },
@@ -1039,7 +1035,7 @@ function pushCard() {
   if (push.failed) return card(h('button', { class: 'btn', onclick: () => { push = null; redrawPush(); } }, 'Réessayer'));
   if (!push.key) return card(text('Un instant…'));
   if (!push.settings || !push.subscription) {
-    return card(text('Les actions urgentes le matin, le curseur le soir, et les mercis. À activer sur chaque iPhone.'),
+    return card(text('Les actions urgentes le matin, le curseur le soir, et les petits mots. À activer sur chaque iPhone.'),
       h('button', { class: 'btn primary', onclick: enablePush }, 'Activer les notifications'));
   }
   const settings = push.settings;
@@ -1060,7 +1056,7 @@ function pushCard() {
   return card(text('Sur ce téléphone. Chacun règle les siennes.'),
     choice('urgent', 'Actions urgentes', 'Une notification par action, chaque matin'),
     choice('cursor', 'Curseur du jour', 'Le point sur vos 7 derniers jours, chaque soir'),
-    choice('thanks', 'Mercis et demandes de points', 'Dès que l’autre vous écrit ou vous répond, sauf entre 22 h et 8 h'),
+    choice('thanks', 'Petits mots et demandes de points', 'Dès que l’autre vous écrit ou vous répond, sauf entre 22 h et 8 h'),
     h('button', { class: 'btn', onclick: async (e) => {
       const button = e.currentTarget;
       button.disabled = true;

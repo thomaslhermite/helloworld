@@ -84,7 +84,7 @@ export function cursorMessage([a, b]) {
   return { title: `Curseur : ${left}-${100 - left}`, body: `${a.name} ${n(a.points)} point${a.points > 1 ? 's' : ''}, ${b.name} ${n(b.points)}. ${word}`, tag };
 }
 
-export const thanksMessage = (x, from, habit) => ({ title: `${x.emoji} Merci de ${from}`, body: habit, tag: x.id });
+export const wordMessage = (x, from) => ({ title: `💌 ${from} vous écrit`, body: x.text, tag: x.id });
 
 // `x` : une demande de points ; `name` : qui demande, ou qui a répondu.
 export const bonusMessage = (x, name, habit) => ({

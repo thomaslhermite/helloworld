@@ -30,13 +30,13 @@ Ouvrir l'adresse dans **Safari**, **Partager > Sur l'écran d'accueil**, puis ou
 
 La roue en haut à droite ouvre le compte, les invitations et la sauvegarde.
 
-**Notifications**, à activer sur chaque téléphone (iOS 16.4, app installée) : une par action urgente le matin (8 h), le curseur le soir (21 h), et les mercis dès leur envoi (sauf entre 22 h et 8 h) ;
+**Notifications**, à activer sur chaque téléphone (iOS 16.4, app installée) : une par action urgente le matin (8 h), le curseur le soir (21 h), et les petits mots dès leur envoi (sauf entre 22 h et 8 h) ;
 interrupteurs et heures réglables, heure de Paris. Elles s'arrêtent à la déconnexion. La clé d'envoi est créée par le serveur dans sa base.
 
 ## Réinitialiser l'historique
 
 Dans les réglages, une fois les deux comptes reliés : l'un demande, l'autre accepte ou refuse sur son accueil (7 jours pour répondre). Sont effacés les saisies des
-habitudes partagées, les points, la courbe, les séries, les défis, les mercis et les repas passés ; restent les habitudes, les suivis Perso, les tâches, les anecdotes et les repas à venir.
+habitudes partagées, les points, la courbe, les séries, les défis, les petits mots et les repas passés ; restent les habitudes, les suivis Perso, les tâches, les anecdotes et les repas à venir.
 Une copie reste 7 jours dans la base. Pour la remettre : `npx wrangler deploy --var RESTORE_WIPE:<numéro affiché dans les réglages>`, ouvrir l'app, puis redéployer sans cette option.
 
 ## Accueil
@@ -68,10 +68,10 @@ Appui long sur une tâche commune faite aujourd'hui ou hier : « Demander plus d
 L'autre accepte ou refuse sur son accueil, pendant 7 jours. Le supplément compte une fois, au jour de la tâche ; les soirs déjà enregistrés dans la courbe ne changent pas.
 Le serveur n'accepte l'accord que de l'autre compte.
 
-## Le petit merci
+## Le petit mot
 
-Sur l'accueil, pour les tâches communes que l'autre a faites aujourd'hui ou hier (trois au plus) : 👏, ❤️ ou 😘. Un merci par tâche et par jour ;
-l'emoji peut changer, l'autre n'est prévenu qu'une fois, après 15 secondes pour laisser le temps d'annuler. Aucun effet sur les points.
+Sur l'accueil, un champ libre (200 caractères) et des émoticônes à ajouter au texte. L'autre reçoit une notification avec le texte, puis garde le mot sur son accueil jusqu'à ce qu'il le ferme.
+La notification part 15 secondes après l'envoi, le temps d'annuler. Sans effet sur les points, la flamme ou les statistiques.
 
 ## Habitudes
 

@@ -414,18 +414,9 @@ a { color: var(--accent); }
 .month-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; }
 .month-row > .muted { width: 42px; }
 .month-row b { min-width: 44px; text-align: right; white-space: nowrap; }
-.thanks { padding-top: 5px; padding-bottom: 5px; }
-.thanks-row, .thanks-got { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
-.thanks-row { padding: 9px 0; }
-.thanks-row + .thanks-row { border-top: 1px solid var(--line); }
-.thanks-row strong, .thanks-row .sub, .thanks-got strong, .thanks-got .sub { display: block; }
-.thanks-row .thanks-icon { font-size: 26px; }
+.thanks-got { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.thanks-got strong, .thanks-got .sub { display: block; }
 .thanks-got .thanks-icon { font-size: 32px; }
-.thanks-choice { display: flex; flex: none; gap: 5px; }
-.thanks-choice button, .thanks-sent .on { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--track); font-size: 21px; }
-.thanks-choice .on, .thanks-sent .on { background: color-mix(in srgb, var(--c4) 20%, var(--card)); }
-.thanks-sent { display: flex; flex: none; align-items: center; gap: 7px; padding: 0; background: none; }
-@media (max-width: 350px) { .thanks-row { gap: 7px; } .thanks-row .thanks-icon { font-size: 21px; } .thanks-choice { gap: 2px; } }
 .btn.red { background: var(--danger); color: var(--on-accent); }
 .wipe-ask { border: 2px solid var(--danger); }
 .wipe-ask > strong { font-size: 18px; }
@@ -464,3 +455,11 @@ a { color: var(--accent); }
 .stock.have[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .stock.missing[aria-pressed=true] { border-color: var(--todo); background: var(--todo); color: var(--on-accent); }
 .in-courses { margin: 12px 0; font-size: 15px; font-weight: 600; }
+.word textarea { display: block; width: 100%; min-height: 76px; resize: none; }
+.smileys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin: 6px 0 10px; }
+.smileys button { min-height: 44px; padding: 0; font-size: 25px; line-height: 1; }
+.word .btn { margin: 0; }
+.word-got { display: flex; align-items: flex-start; gap: 10px; }
+.word-got .thanks-icon { font-size: 28px; line-height: 1.1; }
+.word-got strong, .word-got .sub { display: block; }
+.word-got p { margin: 4px 0; font-size: 18px; overflow-wrap: anywhere; white-space: pre-line; }

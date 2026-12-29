@@ -9,7 +9,7 @@ export const COMMON = ['todos', 'meals', 'categories', 'likes', 'challenges', 's
 export const MAX_TEXT = 5000;
 // À augmenter quand KINDS ou un champ partagé change : l'app redemande alors tout au serveur, au lieu de
 // manquer ce qu'une ancienne version a reçu sans savoir le lire.
-const SCHEMA = 16;
+const SCHEMA = 17;
 
 // `dirty` : éléments à envoyer (id -> updatedAt) ; `cursor` : dernière version reçue du serveur ;
 // `shared` : ce que le foyer partage, en lecture seule ; `me` : identifiant de mon compte, ou null.
@@ -611,44 +611,23 @@ export function due(habit, totals, day, skips = new Set()) {
   return daysBetween(from, day) + (restart && daily ? 1 : 0) >= late ? 'late' : 'soon';
 }
 
-// --- Le petit merci : un emoji pour une tâche commune faite par l'autre ---
-// Sans effet sur les points, la flamme ou les statistiques.
-export const THANKS = ['👏', '❤️', '😘'];
+// --- Le petit mot : un texte libre pour l'autre ---
+// Rangés sous « thanks », comme les anciens mercis à un emoji, qui n'ont pas de texte et ne reviennent pas.
+export const WORD_MAX = 200;
 const thanks = (state) => [...new Set([...Object.keys(state.thanks), ...Object.keys(state.shared.thanks)])]
   .map((id) => newest(state.thanks[id], state.shared.thanks[id])).filter((x) => !x.deleted);
-// Un seul par tâche et par jour, même depuis deux téléphones : l'identifiant le dit.
-const thanksId = (state, habitId, day) => `merci-${state.me}-${day}-${habitId}`;
-
-// Ce que l'autre a fait aujourd'hui et hier : d'abord ce qui attend un merci, puis les mercis envoyés aujourd'hui.
-export function toThank(state, today, max = 3) {
-  const [other] = state.shared.members;
-  if (!other || !state.me) return [];
-  const sent = new Map(thanks(state).filter((x) => !x.ownerId && x.to === other.id).map((x) => [x.id, x]));
-  const list = [...liveHabits(state), ...sharedHabits(state)].filter(isCommon).flatMap((habit) => {
-    const totals = memberTotals(state, habit).find((m) => m.id === other.id)?.totals;
-    return [today, addDays(today, -1)].filter((day) => totals?.get(day) > 0)
-      .map((day) => ({ habit, day, sent: sent.get(thanksId(state, habit.id, day)) ?? null }));
-  }).filter((x) => !x.sent || dayKey(new Date(x.sent.at)) === today)
-    .sort((a, b) => (a.day === b.day ? b.habit.effort - a.habit.effort : a.day < b.day ? 1 : -1));
-  const kept = new Set([...list.filter((x) => !x.sent), ...list.filter((x) => x.sent)].slice(0, max));
-  return list.filter((x) => kept.has(x)); // sans changer l'ordre : rien ne bouge sous le doigt
+// Rend l'identifiant du mot, pour pouvoir l'annuler.
+export function sendWord(state, text, now = Date.now()) {
+  const id = `mot-${newId()}`;
+  put(state, 'thanks', { id, text, day: dayKey(new Date(now)), to: state.shared.members[0].id, at: now, seen: false, shared: true, deleted: false });
+  return id;
 }
-// `emoji` vide : le merci est repris.
-export function thank(state, habitId, day, emoji) {
-  const id = thanksId(state, habitId, day);
-  const old = state.thanks[id];
-  if (!emoji) return void (old && put(state, 'thanks', { id, deleted: true }));
-  put(state, 'thanks', {
-    seen: false, ...state.shared.thanks[id], ...old, id, habitId, day, to: state.shared.members[0].id, emoji,
-    at: old && !old.deleted ? old.at : Date.now(), shared: true, deleted: false,
-  });
-}
-// Les mercis reçus, jusqu'à ce que je les ferme.
-export function thanksReceived(state) {
+export const cancelWord = (state, id) => put(state, 'thanks', { id, deleted: true });
+// Les mots reçus, jusqu'à ce que je les ferme.
+export function wordsReceived(state) {
   const names = new Map(state.shared.members.map((m) => [m.id, m.name]));
   return thanks(state).filter((x) => x.to === state.me && names.has(x.ownerId) && !x.seen)
-    .map((x) => ({ ...x, from: names.get(x.ownerId), habit: findHabit(state, x.habitId) ?? null }))
-    .sort((a, b) => b.at - a.at);
+    .map((x) => ({ ...x, from: names.get(x.ownerId) })).sort((a, b) => b.at - a.at);
 }
 
 // --- Plus de points, exceptionnellement : l'un demande, l'autre accepte ou refuse ---
@@ -1083,9 +1062,9 @@ export function normalize(raw) {
     };
   }
   for (const x of Object.values(raw?.thanks ?? {})) {
-    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.habitId !== 'string' || typeof x.to !== 'string' || !isDay(x.day) || !THANKS.includes(x.emoji)) continue;
+    if (!x || typeof x.id !== 'string' || !num(x.updatedAt) || typeof x.text !== 'string' || !x.text.trim() || typeof x.to !== 'string' || !isDay(x.day)) continue;
     out.thanks[x.id] = {
-      id: x.id, habitId: x.habitId.slice(0, 64), day: x.day, to: x.to.slice(0, 64), emoji: x.emoji, at: num(x.at) ? x.at : x.updatedAt,
+      id: x.id, text: x.text.slice(0, WORD_MAX), day: x.day, to: x.to.slice(0, 64), at: num(x.at) ? x.at : x.updatedAt,
       seen: !!x.seen, shared: !!x.shared, deleted: !!x.deleted, updatedAt: x.updatedAt,
       ...(x.ownerId && { ownerId: String(x.ownerId) }),
     };

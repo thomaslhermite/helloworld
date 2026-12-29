@@ -4,14 +4,14 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ASK_MS, COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
 import { afterNight, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
-import { bonusMessage, cursorMessage, goodEndpoint, newServerKey, send, thanksMessage, urgentMessages } from './push.js';
+import { bonusMessage, cursorMessage, goodEndpoint, newServerKey, send, urgentMessages, wordMessage } from './push.js';
 import { ASK_DAYS, BACKUP_DAYS, erased, inHistory, wipeMessages } from './wipe.js';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
 const MAX_BODY = 2_000_000;
 const COUPLE = 2;
-const UNDO = 15000; // le temps d'annuler un merci, ou de changer d'emoji, avant que l'autre soit prévenu
+const UNDO = 15000; // le temps d'annuler un mot avant que l'autre soit prévenu
 
 export default {
   async fetch(request, env) {
@@ -179,7 +179,7 @@ export class Store extends DurableObject {
     await Promise.all(work);
   }
 
-  // Un merci tout neuf prévient l'autre une seule fois ; repris à temps, il ne prévient pas.
+  // Un mot tout neuf prévient l'autre une seule fois ; repris à temps, il ne prévient pas.
   planThanks(t, user, couple) {
     if (t.deleted) return void this.sql.exec('DELETE FROM thanks_push WHERE id = ? AND sent = 0', t.id);
     const now = Date.now();
@@ -227,11 +227,8 @@ export class Store extends DurableObject {
       if (id.startsWith('plus-')) { work.push(...this.bonusDue(id)); continue; }
       const [row] = this.rows('SELECT thanks.data, users.id, users.name, users.couple FROM thanks JOIN users ON users.id = user_id WHERE thanks.id = ? AND visible = 1', id);
       const x = row && JSON.parse(row.data);
-      if (!x || x.seen) continue;
-      // Seulement une habitude partagée de ce couple : son nom part dans la notification.
-      const [habit] = this.rows('SELECT data FROM habits WHERE id = ? AND visible = 1 AND user_id IN (SELECT id FROM users WHERE couple = ?)', x.habitId, row.couple);
-      if (!habit) continue;
-      const message = thanksMessage(x, row.name, JSON.parse(habit.data).name);
+      if (!x?.text || x.seen) continue;
+      const message = wordMessage(x, row.name);
       work.push(...this.rows('SELECT push.* FROM push JOIN sessions USING (token) JOIN users ON users.id = user_id WHERE push.thanks = 1 AND users.id = ? AND users.couple = ?', x.to, row.couple)
         .map((p) => this.notify(p, message)));
     }

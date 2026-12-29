@@ -292,25 +292,20 @@ test('défis : aller-retour entre les deux, invisibles pour les autres', async (
   assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('Défi secret'));
 });
 
-test('petit merci : aller-retour, invisible pour les autres', async () => {
+test('petit mot : aller-retour, invisible pour les autres', async () => {
   const [un, deux] = [device(lui), device(elle)];
   un.state.me = lui.userId; deux.state.me = elle.userId;
   await un.sync(); await deux.sync();
-  c.put(un.state, 'habits', { ...habit('merci-h'), recurring: true, shared: true, deleted: false });
+  c.sendWord(un.state, 'Mot secret 🌹');
   await un.sync(); await deux.sync();
-  c.put(deux.state, 'entries', { id: 'merci-e', habitId: 'merci-h', day: today, value: 1, deleted: false });
-  await deux.sync(); await un.sync();
-  assert.ok(c.toThank(un.state, today, 9).some((x) => x.habit.id === 'merci-h'));
-  c.thank(un.state, 'merci-h', today, '❤️');
-  await un.sync(); await deux.sync();
-  const [x] = c.thanksReceived(deux.state);
-  assert.deepEqual([x.emoji, x.from, x.habit.id, x.day], ['❤️', un.state.shared.members.length && deux.state.shared.members[0].name, 'merci-h', today]);
+  const [x] = c.wordsReceived(deux.state);
+  assert.deepEqual([x.text, x.from, x.day], ['Mot secret 🌹', deux.state.shared.members[0].name, today]);
+  assert.equal(c.wordsReceived(un.state).length, 0);
   c.closeThanks(deux.state, x.id);
   await deux.sync(); await un.sync();
-  assert.equal(c.thanksReceived(deux.state).length, 0);
-  assert.equal(c.toThank(un.state, today, 9).find((t) => t.habit.id === 'merci-h').sent.emoji, '❤️');
+  assert.equal(c.wordsReceived(deux.state).length, 0);
   const laure = await post('login', { email: 'laure@exemple.fr', password: pass });
-  assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('merci-'));
+  assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('Mot secret'));
 });
 
 test('plus de points : seul l’autre peut accepter, une seule fois', async () => {
@@ -347,7 +342,7 @@ test('plus de points : seul l’autre peut accepter, une seule fois', async () =
   assert.ok(!JSON.stringify(await post('sync', {}, as(laure))).includes('plus-'));
 });
 
-test('pas de merci la nuit', () => {
+test('pas de petit mot la nuit', () => {
   const at = (t) => new Date(afterNight(Date.parse(t))).toISOString();
   assert.equal(at('2026-12-26T18:00:00Z'), '2026-12-26T18:00:00.000Z');
   assert.equal(at('2026-12-26T21:00:00Z'), '2026-12-27T07:00:00.000Z');
@@ -445,7 +440,7 @@ test('historique : remis à zéro à deux, même pour un téléphone hors ligne,
   const { id: defi } = c.launch(a.state, { text: 'Défi effacé', until: later, max: 3 });
   c.addTodo(a.state, 'z-tâche', true);
   await all();
-  c.thank(a.state, 'z-commun', today, '👏');
+  c.sendWord(a.state, 'Merci !');
   await all();
   // a2 est hors ligne : une saisie commune et une perso
   add(a2, 'z4', 'z-commun'); add(a2, 'z5', 'z-perso', c.addDays(old, 1));
