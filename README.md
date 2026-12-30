@@ -50,7 +50,8 @@ Une copie reste 7 jours dans la base. Pour la remettre : `npx wrangler deploy --
   le plus de points. Changer la complexité recalcule aussi les jours passés.
 
 Sous le curseur, sa courbe sur deux mois glissants. Le serveur enregistre l'état du curseur chaque nuit à minuit, heure de Paris. Corriger un jour
-passé ajuste les 7 soirs qui le comptent, ainsi que les séries ; supprimer une tâche ou changer sa complexité ne change pas les soirs enregistrés. La première fois, les soirs passés sont recalculés à partir des saisies. Délier les comptes efface la courbe.
+passé ajuste les 7 soirs qui le comptent, ainsi que les séries ; supprimer une tâche ou changer sa complexité ne change pas les soirs enregistrés.
+Pour tout recalculer sur deux mois, publier une fois avec `--var RECALC_CURVE:<numéro jamais utilisé>` (l'ancienne courbe est copiée ; le même numéro en négatif la remet), puis sans. La première fois, les soirs passés sont recalculés à partir des saisies. Délier les comptes efface la courbe.
 
 En haut, les **séries** du couple. 🔥 La flamme : jours d'affilée avec au moins 80 % des tâches quotidiennes communes faites ; deux jokers par
 mois civil sauvent chacun un jour manqué. ⚖️ La série 50-50 : soirs d'affilée où le curseur est entre 40 et 60 à minuit.

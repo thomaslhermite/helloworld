@@ -518,4 +518,19 @@ test('courbe : une correction du passé arrive chez les deux', async () => {
   assert.deepEqual(curve(a, lui.userId), [40, 40, 45, 45, 45], 'aujourd’hui ne change rien au passé');
   c.removeEntry(a.state, e.id); await a.sync(); await b.sync();
   assert.deepEqual(curve(b, lui.userId), [40, 40, 40, 40, 40]);
+  // tout recalculer, une seule fois, puis revenir
+  c.addEntry(a.state, 'courbe-h', day, 1); await a.sync(); await b.sync();
+  const again = async (n) => { await stop(); await start('--var', `RECALC_CURVE:${n}`); await a.sync(); await b.sync(); };
+  const stored = [40, 40, 45, 45, 45];
+  await again(7);
+  const last5 = (d, id) => curve(d, id).slice(-5);
+  const expected = [5, 4, 3, 2, 1].map((i) => { const end = c.addDays(today, -i); return c.shares(a.state, 'x', c.addDays(end, -6), end).find((p) => !p.id).points; });
+  const fresh = curve(a, lui.userId);
+  assert.notDeepEqual(last5(a, lui.userId), stored);
+  assert.deepEqual(fresh.slice(-3), expected.slice(-3));
+  assert.deepEqual(curve(b, lui.userId), fresh);
+  await again(7);
+  assert.deepEqual(curve(a, lui.userId), fresh, 'pas deux fois');
+  await again(-7);
+  assert.deepEqual(last5(a, lui.userId), stored, 'ancienne courbe remise');
 });

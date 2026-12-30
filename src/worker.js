@@ -112,6 +112,9 @@ export class Store extends DurableObject {
     }
     // Récupérer un historique effacé : publier une fois avec `--var RESTORE_WIPE:<numéro affiché dans les réglages>`.
     if (env.RESTORE_WIPE) ctx.storage.transactionSync(() => this.restoreWipe(Number(env.RESTORE_WIPE)));
+    // Recalculer la courbe des deux derniers mois : publier une fois avec `--var RECALC_CURVE:<numéro jamais utilisé>`,
+    // ou avec le même numéro en négatif pour remettre l'ancienne.
+    if (Number(env.RECALC_CURVE)) ctx.storage.transactionSync(() => this.recalcCurve(Number(env.RECALC_CURVE)));
     // Sans réveil programmé (première fois), rattraper tout de suite les soirs passés.
     ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now());
@@ -149,6 +152,32 @@ export class Store extends DurableObject {
     if (last >= evening) return;
     for (const { day, points } of missingEvenings(this.stateOf(user), last, evening)) {
       for (const [id, n] of points) this.sql.exec('INSERT OR REPLACE INTO evenings (couple, day, user_id, points) VALUES (?, ?, ?, ?)', couple, day, id, n);
+    }
+  }
+
+  // Une seule fois par numéro, et seulement pour le couple qui administre cette installation.
+  recalcCurve(number) {
+    const key = `courbe${number}`;
+    if (this.rows('SELECT 1 FROM meta WHERE key = ?', key).length) return;
+    this.sql.exec('INSERT INTO meta VALUES (?, ?)', key, Date.now());
+    this.sql.exec('CREATE TABLE IF NOT EXISTS evenings_backup (number INTEGER NOT NULL, couple TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL, points REAL NOT NULL)');
+    const evening = lastEvening(Date.now());
+    for (const { couple } of this.rows('SELECT couple FROM users GROUP BY couple HAVING COUNT(*) = ? AND MAX(admin) = 1', COUPLE)) {
+      const saved = number < 0 ? this.rows('SELECT day, user_id, points FROM evenings_backup WHERE number = ? AND couple = ?', -number, couple) : null;
+      if (saved && !saved.length) continue;
+      const to = saved ? saved.map((x) => x.day).sort().at(-1) : evening;
+      const from = addDays(to, -60);
+      const [user] = this.rows('SELECT id, name, couple FROM users WHERE couple = ? ORDER BY id', couple);
+      const rows = saved ?? missingEvenings(this.stateOf(user), null, evening).flatMap(({ day, points }) => points.map(([id, n]) => ({ day, user_id: id, points: n })));
+      const old = this.rows('SELECT day, user_id, points FROM evenings WHERE couple = ? AND day >= ? AND day <= ?', couple, from, to);
+      if (!rows.length) continue; // ne jamais vider la courbe
+      const rev = this.nextRev();
+      if (!saved) for (const x of old) this.sql.exec('INSERT INTO evenings_backup VALUES (?, ?, ?, ?, ?)', number, couple, x.day, x.user_id, x.points);
+      this.sql.exec('DELETE FROM evenings WHERE couple = ? AND day >= ? AND day <= ?', couple, from, to);
+      for (const x of rows) this.sql.exec('INSERT INTO evenings (couple, day, user_id, points, rev) VALUES (?, ?, ?, ?, ?)', couple, x.day, x.user_id, x.points, rev);
+      const known = new Map(old.map((x) => [x.day + x.user_id, x.points]));
+      const changed = new Set(rows.filter((x) => known.get(x.day + x.user_id) !== x.points).map((x) => x.day)).size;
+      console.log(`courbe : ${new Set(old.map((x) => x.day)).size} jours avant, ${new Set(rows.map((x) => x.day)).size} après, ${changed} changés`); // des nombres, aucun contenu
     }
   }
 
