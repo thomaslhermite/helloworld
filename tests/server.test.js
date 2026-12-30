@@ -2,7 +2,8 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as c from '../docs/core.js';
@@ -486,4 +487,35 @@ test('historique : remis à zéro à deux, même pour un téléphone hors ligne,
   assert.ok(live(a, 'meals').includes('z-hier') && live(a, 'challenges').includes(defi) && live(a, 'thanks').length);
   assert.equal(a.state.habits['z-commun'].createdDay, old);
   assert.equal(a.state.shared.wipe, null);
+});
+
+test('courbe : une correction du passé arrive chez les deux', async () => {
+  const [a, b] = [device(lui), device(elle)];
+  a.state.me = lui.userId; b.state.me = elle.userId;
+  await a.sync(); await b.sync();
+  const day = c.addDays(today, -3);
+  c.put(a.state, 'habits', { ...habit('courbe-h'), goal: 1, effort: 5, createdDay: day, recurring: true, shared: true, deleted: false });
+  await a.sync(); await b.sync();
+  // des soirs enregistrés, comme après quelques nuits
+  await stop();
+  const file = readdirSync(dir, { recursive: true }).map(String).filter((x) => x.endsWith('.sqlite') && !x.includes('metadata')).map((x) => join(dir, x))
+    .find((x) => { const db = new DatabaseSync(x); try { return db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'evenings'").get(); } finally { db.close(); } });
+  const db = new DatabaseSync(file);
+  const { couple } = db.prepare('SELECT couple FROM users WHERE id = ?').get(lui.userId);
+  db.prepare('DELETE FROM evenings WHERE couple = ?').run(couple);
+  for (let i = 1; i <= 5; i++) for (const id of [lui.userId, elle.userId]) db.prepare('INSERT INTO evenings (couple, day, user_id, points) VALUES (?, ?, ?, 40)').run(couple, c.addDays(today, -i), id);
+  db.close();
+  await start();
+  await a.sync(); await b.sync();
+  const curve = (d, id) => d.state.shared.evenings.filter((x) => x.userId === id).map((x) => x.points);
+  assert.deepEqual(curve(a, lui.userId), [40, 40, 40, 40, 40]);
+  const e = c.addEntry(a.state, 'courbe-h', day, 1);
+  await a.sync();
+  assert.deepEqual(curve(a, lui.userId), [40, 40, 45, 45, 45], 'dès la réponse');
+  await b.sync();
+  assert.deepEqual([curve(b, lui.userId), curve(b, elle.userId)], [[40, 40, 45, 45, 45], [40, 40, 40, 40, 40]]);
+  c.addEntry(a.state, 'courbe-h', today, 1); await a.sync();
+  assert.deepEqual(curve(a, lui.userId), [40, 40, 45, 45, 45], 'aujourd’hui ne change rien au passé');
+  c.removeEntry(a.state, e.id); await a.sync(); await b.sync();
+  assert.deepEqual(curve(b, lui.userId), [40, 40, 40, 40, 40]);
 });

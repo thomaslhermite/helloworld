@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../docs/core.js';
-import { lastEvening, missingEvenings, nextEvening, nextTime } from '../src/evenings.js';
+import { correctEvenings, lastEvening, missingEvenings, nextEvening, nextTime } from '../src/evenings.js';
 import { cursorMessage, decode64, encode64, encrypt, goodEndpoint, urgentMessages } from '../src/push.js';
 
 const habit = (o = {}) => ({
@@ -296,13 +296,28 @@ test('défis : étapes, points dans le curseur, couple actuel seulement', () => 
   assert.deepEqual(c.normalize({ challenges: [{ ...kept[id], step: 'toString' }] }).challenges, {});
 });
 
-test('soirs : 23 h à Paris, été comme hiver', () => {
+test('soirs : minuit à Paris, été comme hiver', () => {
   const at = (iso) => Date.parse(iso);
-  assert.deepEqual(['2026-12-23T21:59:59Z', '2026-12-23T22:00:00Z', '2026-07-01T20:59:59Z', '2026-07-01T21:00:00Z', '2026-12-23T23:30:00Z'].map((x) => lastEvening(at(x))),
-    ['2026-12-22', '2026-12-23', '2026-06-30', '2026-07-01', '2026-12-23']);
+  assert.deepEqual(['2026-12-23T22:59:59Z', '2026-12-23T23:00:00Z', '2026-07-01T21:59:59Z', '2026-07-01T22:00:00Z'].map((x) => lastEvening(at(x))),
+    ['2026-12-22', '2026-12-23', '2026-06-30', '2026-07-01']);
   const next = (x) => new Date(nextEvening(at(x))).toISOString().slice(0, 16);
-  assert.deepEqual(['2026-12-23T12:34:00Z', '2026-12-23T22:00:00Z', '2026-10-24T21:00:01Z', '2026-03-28T22:00:01Z'].map(next),
-    ['2026-12-23T22:00', '2026-12-24T22:00', '2026-10-25T22:00', '2026-03-29T21:00'], 'changements d’heure compris');
+  assert.deepEqual(['2026-12-23T12:34:00Z', '2026-12-23T23:00:00Z', '2026-10-24T22:00:01Z', '2026-03-28T23:00:01Z'].map(next),
+    ['2026-12-23T23:00', '2026-12-24T23:00', '2026-10-25T23:00', '2026-03-29T22:00'], 'changements d’heure compris');
+});
+
+test('courbe : corriger un jour passé ajuste les 7 soirs qui le comptent', () => {
+  const s = { ...c.emptyState(), me: 'moi' };
+  s.shared.members = [{ id: 'elle', name: 'Elle' }];
+  c.put(s, 'habits', habit({ id: 'h', recurring: true, shared: true, step: 1, effort: 3 }));
+  // 50 points venaient d'une tâche supprimée depuis : ils restent
+  const saved = Array.from({ length: 12 }, (_, i) => c.addDays('2026-03-01', i)).flatMap((day) => [{ day, user_id: 'moi', points: 50 }, { day, user_id: 'elle', points: 4 }]);
+  const before = structuredClone(s);
+  const e = c.addEntry(s, 'h', '2026-03-03', 1);
+  const out = correctEvenings(before, s, ['2026-03-03'], saved);
+  assert.deepEqual(out, Array.from({ length: 7 }, (_, i) => ({ day: c.addDays('2026-03-03', i), user_id: 'moi', points: 53 })));
+  const after = structuredClone(s); c.removeEntry(after, e.id);
+  assert.deepEqual(correctEvenings(s, after, ['2026-03-03'], out).map((x) => x.points), Array(7).fill(50), 'aller-retour');
+  assert.deepEqual(correctEvenings(s, s, ['2026-03-03'], saved), []);
 });
 
 test('courbe : soirs passés recalculés, puis un par soir, et l’état actuel', () => {

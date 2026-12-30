@@ -813,7 +813,7 @@ function pastEvenings(state, people, today) {
   return [...days].map(([day, by]) => [day, people.map((p) => by[p.id ?? state.me])])
     .filter(([, both]) => both.every((n) => n !== undefined)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, both]) => eveningPoint(day, both));
 }
-// Évolution du curseur sur deux mois : les soirs passés, puis l'état actuel.
+// Évolution du curseur sur deux mois : les soirs passés (corrigés par le serveur quand un jour passé change), puis l'état actuel.
 export const evolution = (state, people, today) => [
   ...pastEvenings(state, people, today).filter((x) => x.day >= addDays(today, -60)),
   eveningPoint(today, people.map((p) => p.points)),

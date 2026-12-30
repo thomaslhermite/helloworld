@@ -3,7 +3,7 @@
 // circule d'un couple à l'autre : toute lecture des données d'autrui passe par `couple`.
 import { DurableObject } from 'cloudflare:workers';
 import { ASK_MS, COMMON, KINDS, addDays, emptyState, normalize, receive, shares, visibleTodos } from '../docs/core.js';
-import { afterNight, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
+import { afterNight, correctEvenings, lastEvening, missingEvenings, nextEvening, nextTime, parisAt, parisDay } from './evenings.js';
 import { bonusMessage, cursorMessage, goodEndpoint, newServerKey, send, urgentMessages, wordMessage } from './push.js';
 import { ASK_DAYS, BACKUP_DAYS, erased, inHistory, wipeMessages } from './wipe.js';
 
@@ -107,6 +107,9 @@ export class Store extends DurableObject {
     if (!this.rows("SELECT 1 FROM pragma_table_info('push') WHERE name = 'thanks'").length) {
       this.sql.exec('ALTER TABLE push ADD COLUMN thanks INTEGER NOT NULL DEFAULT 1');
     }
+    if (!this.rows("SELECT 1 FROM pragma_table_info('evenings') WHERE name = 'rev'").length) {
+      this.sql.exec('ALTER TABLE evenings ADD COLUMN rev INTEGER NOT NULL DEFAULT 0'); // la dernière correction
+    }
     // Récupérer un historique effacé : publier une fois avec `--var RESTORE_WIPE:<numéro affiché dans les réglages>`.
     if (env.RESTORE_WIPE) ctx.storage.transactionSync(() => this.restoreWipe(Number(env.RESTORE_WIPE)));
     // Sans réveil programmé (première fois), rattraper tout de suite les soirs passés.
@@ -115,7 +118,7 @@ export class Store extends DurableObject {
     });
   }
 
-  // Réveil : le curseur à 23 h (un soir manqué est rattrapé au réveil suivant) et les notifications à l'heure de chacun.
+  // Réveil : le curseur à minuit (un soir manqué est rattrapé au réveil suivant) et les notifications à l'heure de chacun.
   async alarm() {
     const evening = lastEvening(Date.now());
     for (const { couple } of this.rows('SELECT couple FROM users GROUP BY couple HAVING COUNT(*) = ?', COUPLE)) {
@@ -145,7 +148,7 @@ export class Store extends DurableObject {
     const last = this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', couple)[0].day;
     if (last >= evening) return;
     for (const { day, points } of missingEvenings(this.stateOf(user), last, evening)) {
-      for (const [id, n] of points) this.sql.exec('INSERT OR REPLACE INTO evenings VALUES (?, ?, ?, ?)', couple, day, id, n);
+      for (const [id, n] of points) this.sql.exec('INSERT OR REPLACE INTO evenings (couple, day, user_id, points) VALUES (?, ?, ?, ?)', couple, day, id, n);
     }
   }
 
@@ -602,7 +605,7 @@ export class Store extends DurableObject {
     for (const { user_id: userId, tbl, data } of saved) {
       const item = JSON.parse(data);
       if (tbl === 'evenings') {
-        this.sql.exec('INSERT OR REPLACE INTO evenings VALUES (?, ?, ?, ?)', wipe.couple, item.day, userId, item.points);
+        this.sql.exec('INSERT OR REPLACE INTO evenings (couple, day, user_id, points) VALUES (?, ?, ?, ?)', wipe.couple, item.day, userId, item.points);
         continue;
       }
       const [row] = this.rows(`SELECT updated, data FROM ${tbl} WHERE id = ?`, item.id);
@@ -647,6 +650,8 @@ export class Store extends DurableObject {
         if (!mayWrite('habits', h)) continue;
         this.store('habits', user.id, rev, h);
       }
+      const corrected = this.correctedDays(user.couple, incoming);
+      const before = corrected.length && this.stateOf(user);
       // Saisi avant une remise à zéro, mais arrivé après (téléphone hors ligne) : effacé aussi.
       const wipe = this.lastWipe(user.couple);
       const late = wipe && KINDS.some((table) => Object.values(incoming[table]).some((x) => x.updatedAt <= wipe.at)) && this.habitsOf(user.couple);
@@ -690,12 +695,35 @@ export class Store extends DurableObject {
           if (table === 'thanks' && author === user.id) this.planThanks(t, user, couple);
         }
       }
+      if (before) {
+        const saved = this.rows('SELECT day, user_id, points FROM evenings WHERE couple = ? AND day >= ?', user.couple, corrected[0]);
+        for (const x of correctEvenings(before, this.stateOf(user), corrected, saved)) {
+          this.sql.exec('UPDATE evenings SET points = ?, rev = ? WHERE couple = ? AND day = ? AND user_id = ?', x.points, rev, user.couple, x.day, x.user_id);
+        }
+      }
       const stamp = this.sharedStamp(user);
       return json({
         cursor: rev, rejected, account: { email: user.login.includes('@') ? user.login : null, admin: !!user.admin }, ...Object.fromEntries(KINDS.map((table) => [table, this.itemsOf(user, table, cursor)])),
         shared: body.stamp === stamp ? null : this.sharedView(user, stamp),
       });
     });
+  }
+
+  // Les jours déjà enregistrés sur la courbe que cet envoi change, du plus ancien au plus récent.
+  correctedDays(couple, incoming) {
+    const { day: last } = this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', couple)[0];
+    if (!last) return [];
+    const days = new Set();
+    for (const table of ['entries', 'meals', 'bonuses', 'challenges']) {
+      for (const item of Object.values(incoming[table])) {
+        const [old] = this.rows(`SELECT data FROM ${table} WHERE id = ?`, item.id);
+        for (const x of [item, old && JSON.parse(old.data)]) {
+          const day = x && (table === 'challenges' ? x.ratedDay : x.day);
+          if (day && day <= last) days.add(day);
+        }
+      }
+    }
+    return [...days].sort();
   }
 
   // Ce que `user` a créé et qui a changé depuis `cursor`.
@@ -709,7 +737,7 @@ export class Store extends DurableObject {
     const max = (table, ids) => Math.max(0, ...ids.map((id) => this.rows(`SELECT MAX(rev) AS rev FROM ${table} WHERE user_id = ?`, id)[0].rev ?? 0));
     const all = [user.id, ...members];
     return [members.join(), max('habits', all), max('entries', members), max('anecdotes', all), ...COMMON.map((table) => max(table, all)), max('reactions', members),
-      this.rows('SELECT MAX(day) AS day FROM evenings WHERE couple = ?', user.couple)[0].day ?? '',
+      Object.values(this.rows('SELECT MAX(day) AS day, MAX(rev) AS rev FROM evenings WHERE couple = ?', user.couple)[0]).join('-'),
       Object.values(this.wipeAsk(user.couple) ?? {}).join(), this.lastWipe(user.couple)?.id ?? ''].join('.');
   }
   members(user) {

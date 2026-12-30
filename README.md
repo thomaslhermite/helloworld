@@ -49,11 +49,11 @@ Une copie reste 7 jours dans la base. Pour la remettre : `npx wrangler deploy --
   complexité de l'habitude : Facile 1, Moyen 3, Difficile 5, Très difficile 8. Le curseur penche vers la personne qui a
   le plus de points. Changer la complexité recalcule aussi les jours passés.
 
-Sous le curseur, sa courbe sur deux mois glissants. Le serveur enregistre l'état du curseur chaque soir à 23 h, heure de Paris ; un soir
-enregistré ne change plus. La première fois, les soirs passés sont recalculés à partir des saisies. Délier les comptes efface la courbe.
+Sous le curseur, sa courbe sur deux mois glissants. Le serveur enregistre l'état du curseur chaque nuit à minuit, heure de Paris. Corriger un jour
+passé ajuste les 7 soirs qui le comptent, ainsi que les séries ; supprimer une tâche ou changer sa complexité ne change pas les soirs enregistrés. La première fois, les soirs passés sont recalculés à partir des saisies. Délier les comptes efface la courbe.
 
 En haut, les **séries** du couple. 🔥 La flamme : jours d'affilée avec au moins 80 % des tâches quotidiennes communes faites ; deux jokers par
-mois civil sauvent chacun un jour manqué. ⚖️ La série 50-50 : soirs d'affilée où le curseur est entre 40 et 60 à 23 h.
+mois civil sauvent chacun un jour manqué. ⚖️ La série 50-50 : soirs d'affilée où le curseur est entre 40 et 60 à minuit.
 
 Toucher un anneau montre ce qui est fait et ce qui reste à faire, avec l'ancienneté, la complexité et la pastille de chaque tâche, en lecture seule ; toucher le curseur, les points de chacun par habitude.
 

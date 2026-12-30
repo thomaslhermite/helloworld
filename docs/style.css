@@ -468,3 +468,4 @@ a { color: var(--accent); }
 .word-got p { margin: 4px 0; font-size: 18px; overflow-wrap: anywhere; white-space: pre-line; }
 .progress { touch-action: pan-y; overflow-x: clip; }
 @media (prefers-reduced-motion: no-preference) { .progress .moved { animation: slide .18s ease-out; } }
+.progress .btn { margin: 12px 0 0; }

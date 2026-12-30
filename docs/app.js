@@ -306,7 +306,8 @@ function progressCard(today) {
   const rings = c.progress(state, day, totalsOf, couple);
   const card = h('div', { class: `card${progressMove ? ' moved' : ''}` },
     h('div', { class: 'gauges' }, ...rings.map((x) => gauge(x, day, couple && x.period === 'day'))),
-    couple ? h('p', { class: 'flame-line', role: 'status' }, flameLine(rings[0], day, today)) : null);
+    couple ? h('p', { class: 'flame-line', role: 'status' }, flameLine(rings[0], day, today)) : null,
+    day === today ? null : h('button', { class: 'btn', 'data-key': 'fix-day', onclick: () => { goTo('habits'); viewedDay = day; render(); } }, 'Corriger ce jour'));
   card.style.setProperty('--from', progressMove < 0 ? '-24%' : '24%');
   progressMove = 0;
   const box = h('div', { class: 'progress' },
@@ -340,7 +341,7 @@ function cursorCurve(people) {
   const today = c.dayKey();
   const list = c.evolution(state, people, today);
   const title = h('span', { class: 'curve-title' }, 'Évolution sur 2 mois');
-  if (list.length < 2) return h('span', { class: 'curve' }, title, h('span', { class: 'sub' }, 'La courbe se dessine soir après soir, à 23 h.'));
+  if (list.length < 2) return h('span', { class: 'curve' }, title, h('span', { class: 'sub' }, 'La courbe se dessine jour après jour, à minuit.'));
   const W = 236, H = 132, left = 3, right = W - 9, top = 9, bottom = H - 23, middle = (top + bottom) / 2;
   const span = Math.max(14, c.daysBetween(list[0].day, today));
   const reach = list.every((p) => Math.abs(p.share - 0.5) <= 0.3) ? 0.3 : 0.5; // échelle : 80 % ou 100 %
@@ -641,7 +642,7 @@ function openStreaks() {
         h('span', { class: 'sub' }, `${c.JOKERS} par mois, utilisés tout seuls`)))),
     h('div', { class: 'card' },
       head('⚖️', `Série 50-50 : ${plural(balance.count, 'soir')}`, `Record : ${plural(balance.record, 'soir')}`),
-      h('p', { class: 'muted' }, 'Un soir compte quand le curseur est entre 40 et 60, à 23 h.'),
+      h('p', { class: 'muted' }, 'Un soir compte quand le curseur est entre 40 et 60, à minuit.'),
       h('p', null, h('strong', null, sum ? `En ce moment : ${left}-${100 - left}.` : 'Pas encore de points sur 7 jours.'))));
 }
 
@@ -920,6 +921,7 @@ const NOT_THEN = { day: 'Pas ce jour-là', week: 'Pas cette semaine-là', month:
 function habitMenu(habit, day, held) {
   const status = dotOf(habit, day)?.color;
   const again = c.dayTotals(state, habit.id).get(day) > 0 && settled(habit, day); // déjà faite par moi ce jour-là
+  const mine = Object.values(state.entries).filter((e) => e.habitId === habit.id && e.day === day && !e.deleted);
   const points = pointsOf(habit);
   const now = c.periodStart(day, habit.period) === c.periodStart(c.dayKey(), habit.period);
   const notNow = (now ? NOT_NOW : NOT_THEN)[habit.period];
@@ -945,6 +947,11 @@ function habitMenu(habit, day, held) {
         changing(habit, day, () => skip(true));
         toast(`${habit.name} : ${notNow.toLowerCase()}`, () => skip(false));
       }) : null,
+      mine.length ? item('↺', day === c.dayKey() ? 'Finalement, pas fait' : 'Finalement, pas fait ce jour-là', () => changing(habit, day, () => {
+        for (const e of mine) c.removeEntry(state, e.id);
+        save();
+        toast(`${habit.name} : retiré`, () => { for (const e of mine) c.put(state, 'entries', { ...e, deleted: false }); save(); });
+      })) : null,
       status === 'skip' ? item('↺', 'Remettre à faire', () => changing(habit, day, () => skip(false))) : null,
       bonusDay && !asked ? item('⭐', `Demander plus de points${bonusDay === day ? '' : ' (hier)'}`, () => askBonus(habit, bonusDay)) : null,
       asked?.step === 'sent' ? item('⭐', 'Annuler la demande de points', () => { c.cancelBonus(state, asked.id); save(); toast('Demande annulée'); }) : null,
