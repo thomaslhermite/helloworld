@@ -38,4 +38,4 @@ Types : 🐞 défaut · 💡 idée · 🎨 présentation
 | 30 | 30/12 | 💡 | Repas | Toucher un repas propose une liste d'ingrédients de base ; ceux qui manquent s'ajoutent tout seuls aux courses. | En ligne |
 | 31 | 30/12 | 🔧 | Merci | Remplacer les trois réactions par un petit texte à envoyer à son partenaire, avec des émoticônes. | En ligne |
 | 32 | 30/12 | 💡 | Accueil | Avancement : glisser à gauche ou à droite pour voir les autres jours, et un pourcentage dans les ronds pour situer la flamme. | En ligne |
-| 33 | 30/12 | 🔧 | Accueil | Relever la courbe à minuit au lieu de 23 h ; corriger un jour passé recalcule les flammes et la courbe de comparaison. | Développé, à publier |
+| 33 | 30/12 | 🔧 | Accueil | Relever la courbe à minuit au lieu de 23 h ; corriger un jour passé recalcule les flammes et la courbe de comparaison. | En ligne |
