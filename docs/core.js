@@ -742,8 +742,11 @@ export function habitStats(habit, people, today, skips = new Set()) {
   return out;
 }
 
-export function progress(state, today, totalsOf = countedTotals) {
-  const habits = [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
+// `today` peut être un jour passé : les habitudes créées depuis n'y sont pas.
+// `couple` : l'anneau du jour suit la même règle que la flamme, avec les seules tâches communes.
+const measured = (state) => [...liveHabits(state), ...sharedHabits(state)].filter((x) => x.goal != null && x.direction !== 'max');
+export function progress(state, today, totalsOf = countedTotals, couple = false) {
+  const habits = measured(state).filter((x) => firstDay(x, totalsOf(state, x)) <= today && (!couple || x.period !== 'day' || isCommon(x)));
   return Object.entries(GAUGES).map(([period, days]) => {
     const items = habits.filter((x) => x.period === period || (period === 'month' && x.period === 'quarter')).map((habit) => {
       const from = addDays(today, 1 - (habit.period === 'quarter' ? 90 : days));
@@ -753,6 +756,12 @@ export function progress(state, today, totalsOf = countedTotals) {
     });
     return { period, items, done: items.filter((x) => x.done).length, total: items.filter((x) => !x.skipped).length };
   });
+}
+// Le premier jour qui a un avancement, sans remonter plus loin que ce que l'autre partage.
+export function progressStart(state, today) {
+  const oldest = addDays(today, -399);
+  const first = measured(state).map((x) => firstDay(x, countedTotals(state, x))).reduce((a, b) => (b < a ? b : a), today);
+  return first < oldest ? oldest : first;
 }
 
 // Complexité d'une habitude récurrente, en points.
@@ -827,6 +836,7 @@ export function balanceStreak(state, people, today) {
 // Deux jokers par mois civil sauvent chacun un jour manqué, sans l'ajouter à la série. Aujourd'hui n'éteint jamais la flamme.
 // Tout est recalculé depuis les saisies : noter la veille en retard peut donc la rallumer.
 export const JOKERS = 2;
+export const FLAME = 0.8; // la part des tâches du jour qui l'allume
 export function flame(state, today) {
   const oldest = addDays(today, -399); // le serveur ne partage que 400 jours : même résultat sur les deux téléphones
   const habits = [...liveHabits(state), ...sharedHabits(state)]
@@ -842,7 +852,7 @@ export function flame(state, today) {
     const known = habits.filter((x) => x.from <= day);
     const list = known.filter((x) => met(x) || !x.skips.has(day));
     const done = list.filter(met).length;
-    const need = Math.max(0, Math.ceil(list.length * 0.8 - 1e-9));
+    const need = Math.max(0, Math.ceil(list.length * FLAME - 1e-9));
     if (day === today) now = { done, need, skipped: known.length - list.length };
     if (!list.length) continue;
     if (done >= need) {

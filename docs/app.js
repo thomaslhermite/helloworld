@@ -52,6 +52,8 @@ let session = readJson(SESSION);
 const load = (userId) => Object.assign(c.normalize(readJson(dataKey(userId))), { me: userId ?? null });
 let state = load(session?.userId);
 let tab = 'home';
+let progressDay = null; // le jour montré par « Avancement » ; null = aujourd'hui
+let progressMove = 0; // -1 ou 1 : l'animation du prochain affichage
 let viewedDay = null; // null = aujourd'hui, même après minuit
 let syncStatus = '';
 
@@ -203,16 +205,16 @@ function settingsButton() {
 function goTo(id) {
   tab = id;
   query = '';
-  viewedDay = null;
+  viewedDay = progressDay = null;
   render();
   scrollTo(0, 0);
 }
 
-const GAUGE_NAMES = { day: ['Aujourd’hui', 'Quotidien'], week: ['7 jours', 'Hebdo'], month: ['30 jours', 'Mensuel'] };
+const GAUGE_NAMES = { day: ['Jour', 'Quotidien'], week: ['7 jours', 'Hebdo'], month: ['30 jours', 'Mensuel'] };
 
 // Le détail d'un rond : ce qui est fait, par qui, et ce qui ne l'est pas. Lecture seule, comme celui du curseur.
-function openGauge({ period, items, done, total }) {
-  const today = c.dayKey();
+function openGauge({ period, items, done, total }, today) {
+  const past = today !== c.dayKey();
   const by = (habit, from) => {
     if (!session) return null;
     const names = c.isCommon(habit) ? contributions(habit).filter((m) => c.sumRange(m.totals, from, today) > 0).map((m) => m.name) : ['Vous'];
@@ -227,16 +229,17 @@ function openGauge({ period, items, done, total }) {
     return h('div', { class: 'row' }, h('span', { class: 'emoji', 'aria-hidden': 'true' }, habit.emoji || habit.name[0]),
       h('span', { class: 'grow' }, h('strong', null, habit.name),
         h('span', { class: 'sub' }, [habit.period === 'quarter' && 'Sur 3 mois', skipped && NOT_NOW[habit.period], !ok && !skipped && progress,
-          since === 0 ? 'Aujourd’hui' : sinceText(since), ok && by(habit, from)].filter(Boolean).join(' · '))),
+          past ? '' : since === 0 ? 'Aujourd’hui' : sinceText(since), ok && by(habit, from)].filter(Boolean).join(' · '))),
       habit.recurring ? h('span', { class: 'worth', role: 'img', 'aria-label': [EFFORT_NAMES[habit.effort], points && plural(points, 'point')].filter(Boolean).join(', ') },
         points ? h('span', { class: 'points' }, pointsText(points)) : null, effortBars(habit.effort)) : null,
       h('span', { class: `dot ${status.color}`, role: 'img', 'aria-label': status.label }));
   };
   const section = (title, list) => (list.length ? [h('h3', null, title), h('div', { class: 'card list' }, ...list.map(line))] : []);
-  openSheet(`${GAUGE_NAMES[period][0]}${total ? ` · ${done}/${total}` : ''}`,
-    ...(items.length ? [...section('À faire', items.filter((x) => !x.done && !x.skipped)), ...section('Fait', items.filter((x) => x.done)),
+  openSheet(`${period === 'day' ? relativeDay(today) : GAUGE_NAMES[period][0]}${total ? ` · ${done}/${total}` : ''}`,
+    past && period !== 'day' ? h('p', { class: 'muted' }, `Jusqu’au ${dateText(today, { weekday: 'long', day: 'numeric', month: 'long' })}.`) : null,
+    ...(items.length ? [...section(past ? 'Pas fait' : 'À faire', items.filter((x) => !x.done && !x.skipped)), ...section('Fait', items.filter((x) => x.done)),
       ...section('Pas nécessaire', items.filter((x) => x.skipped))]
-      : [h('p', { class: 'muted' }, `Aucune habitude ${{ day: 'quotidienne', week: 'hebdomadaire', month: 'mensuelle' }[period]} avec un objectif à atteindre.`)]));
+      : [h('p', { class: 'muted' }, `Aucune habitude ${{ day: state.shared.members.length ? 'quotidienne commune' : 'quotidienne', week: 'hebdomadaire', month: 'mensuelle' }[period]} avec un objectif à atteindre.`)]));
 }
 
 // Le détail du curseur : une ligne par habitude, une colonne par personne.
@@ -260,19 +263,60 @@ function openShares(people) {
     : h('p', { class: 'muted' }, 'Aucune habitude récurrente partagée ni défi ces 7 derniers jours.'));
 }
 
-function gauge(data) {
+function gauge(data, day, flame) {
   const { period, items, done, total } = data;
   const [name, every] = GAUGE_NAMES[period];
   const length = 2 * Math.PI * 50;
+  const percent = total ? Math.floor((done / total) * 100) : 0; // jamais arrondi vers le haut : 80 % veut dire flamme
   const circle = (cls, dash) => svg('circle', { class: cls, cx: 60, cy: 60, r: 50, 'stroke-dasharray': dash, transform: 'rotate(-90 60 60)' });
+  const angle = (c.FLAME * 360 - 90) * Math.PI / 180;
+  const at = (r) => [60 + r * Math.cos(angle), 60 + r * Math.sin(angle)].map((x) => x.toFixed(1));
+  const [[x1, y1], [x2, y2]] = [at(42), at(58)];
   return h('button', {
-    class: `gauge ${period}`, 'data-key': `gauge-${period}`, onclick: () => openGauge(data),
-    'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${done} sur ${total}` : items.length ? 'rien de nécessaire' : 'aucune habitude'}. Voir le détail`,
+    class: `gauge ${period}`, 'data-key': `gauge-${period}`, onclick: () => openGauge(data, day),
+    'aria-label': `${name}, ${every.toLowerCase()} : ${total ? `${percent} %, ${done} sur ${total}` : items.length ? 'rien de nécessaire' : 'aucune habitude'}. Voir le détail`,
   },
     svg('svg', { viewBox: '0 0 120 120' }, circle('track-ring', 'none'),
       ...(done ? [circle('ring', `${(length * done) / total} ${length}`)] : []),
-      svg('text', { x: 60, y: 69, 'text-anchor': 'middle' }, total ? `${done}/${total}` : '–')),
+      ...(flame && total ? [svg('line', { class: 'flame-mark', x1, y1, x2, y2 })] : []),
+      svg('text', { x: 60, y: total ? 65 : 69, 'text-anchor': 'middle' }, total ? `${percent}%` : '–'),
+      ...(total ? [svg('text', { class: 'count', x: 60, y: 84, 'text-anchor': 'middle' }, `${done}/${total}`)] : [])),
     h('strong', null, name), h('span', { class: 'sub' }, `(${every})`));
+}
+// Où en est la flamme ce jour-là ?
+function flameLine({ done, total, items }, day, today) {
+  const missing = Math.ceil(total * c.FLAME - 1e-9) - done;
+  if (!total) return items.length ? 'Rien de nécessaire ce jour-là' : 'Aucune tâche quotidienne commune';
+  if (missing <= 0) return day === today ? '🔥 Flamme gagnée pour aujourd’hui' : '🔥 Flamme gagnée ce jour-là';
+  if (day === today) return `🔥 Encore ${plural(missing, 'tâche')} pour la flamme`;
+  if (streaks(today).flame.days.get(day) === 'joker') return '🃏 Un joker a sauvé la flamme';
+  return `Il manquait ${plural(missing, 'tâche')} pour la flamme`;
+}
+function progressCard(today) {
+  const couple = !!session && state.shared.members.length === 1;
+  const first = c.progressStart(state, today);
+  const day = progressDay && progressDay >= first && progressDay < today ? progressDay : today;
+  const go = (n) => {
+    const next = c.addDays(day, n);
+    if (next < first || next > today) return;
+    progressDay = next === today ? null : next;
+    progressMove = n;
+    render();
+  };
+  const rings = c.progress(state, day, totalsOf, couple);
+  const card = h('div', { class: `card${progressMove ? ' moved' : ''}` },
+    h('div', { class: 'gauges' }, ...rings.map((x) => gauge(x, day, couple && x.period === 'day'))),
+    couple ? h('p', { class: 'flame-line', role: 'status' }, flameLine(rings[0], day, today)) : null);
+  card.style.setProperty('--from', progressMove < 0 ? '-24%' : '24%');
+  progressMove = 0;
+  const box = h('div', { class: 'progress' },
+    h('div', { class: 'days' },
+      h('button', { class: 'icon', 'aria-label': 'Avancement du jour précédent', 'data-key': 'progress-prev', disabled: day === first, onclick: () => go(-1) }, '‹'),
+      h('strong', null, relativeDay(day)),
+      h('button', { class: 'icon', 'aria-label': 'Avancement du jour suivant', 'data-key': 'progress-next', disabled: day === today, onclick: () => go(1) }, '›')),
+    card);
+  swipePages(box, go);
+  return box;
 }
 
 // À deux, un curseur qui penche vers la personne qui en a fait le plus ; à plus, une ligne par personne.
@@ -621,7 +665,7 @@ function homeScreen() {
       : [h('p', { class: 'muted' }, 'Rien d’urgent.')]),
     ...challengeCards(today),
     h('h2', null, 'Avancement'),
-    h('div', { class: 'card gauges' }, ...c.progress(state, today, totalsOf).map(gauge)),
+    progressCard(today),
     ...(session && state.shared.members.length
       ? [h('h2', null, 'Qui a fait quoi · 7 jours ', h('span', { class: 'light' }, '(points)')), sharesCard(c.shares(state, session.name, c.addDays(today, -6), today))] : []),
   ];

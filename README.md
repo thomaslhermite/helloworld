@@ -42,8 +42,9 @@ Une copie reste 7 jours dans la base. Pour la remettre : `npx wrangler deploy --
 ## Accueil
 
 - **Urgent** : les tâches marquées **Urgente**, jusqu'à leur suppression.
-- **Avancement** : trois anneaux, un par fréquence. « 7 jours (Hebdo) 2/3 » = 2 habitudes hebdomadaires sur 3 ont atteint
-  leur objectif ces 7 derniers jours. Les objectifs « au plus » n'y sont pas.
+- **Avancement** : trois anneaux, un par fréquence. « 7 jours (Hebdo) 66% 2/3 » = 2 habitudes hebdomadaires sur 3 ont atteint
+  leur objectif ces 7 derniers jours. Les objectifs « au plus » n'y sont pas. Glisser à gauche ou à droite change de jour.
+  En couple, l'anneau du jour ne compte que les tâches communes, comme la flamme : le trait marque les 80 % à atteindre.
 - **Qui a fait quoi** : les points de chacun en 7 jours sur les habitudes récurrentes partagées. Chaque fois rapporte la
   complexité de l'habitude : Facile 1, Moyen 3, Difficile 5, Très difficile 8. Le curseur penche vers la personne qui a
   le plus de points. Changer la complexité recalcule aussi les jours passés.

@@ -576,3 +576,17 @@ test('ingrédients : j’ai, il manque, courses communes', () => {
   const back = c.normalize(JSON.parse(JSON.stringify(s)));
   assert.deepEqual([back.courses, back.recipes, back.meals], [s.courses, s.recipes, s.meals]);
 });
+
+test('avancement d’un jour passé : mêmes tâches que la flamme', () => {
+  const s = { ...c.emptyState(), me: 'moi' };
+  const add = (id, o) => c.put(s, 'habits', habit({ id, goal: 1, direction: 'min', period: 'day', recurring: true, shared: true, createdDay: '2026-03-01', ...o }));
+  for (const id of ['a', 'b', 'c', 'd', 'e']) add(id, {});
+  add('perso', { shared: false }); add('nouvelle', { createdDay: '2026-03-05' });
+  for (const id of ['a', 'b', 'c', 'd']) c.addEntry(s, id, '2026-03-03', 1);
+  for (const id of ['a', 'b', 'c']) c.addEntry(s, id, '2026-03-04', 1);
+  const day = (d, couple = true) => { const [g] = c.progress(s, d, c.countedTotals, couple); return [g.done, g.total]; };
+  assert.deepEqual([day('2026-03-03'), day('2026-03-04'), day('2026-03-05'), day('2026-03-04', false)], [[4, 5], [3, 5], [0, 6], [3, 6]]);
+  const f = c.flame(s, '2026-03-05');
+  for (const d of ['2026-03-01', '2026-03-03', '2026-03-04']) assert.equal(f.days.get(d) === 'ok', day(d)[0] / day(d)[1] >= c.FLAME, d);
+  assert.deepEqual([c.progressStart(s, '2026-03-05'), c.progressStart(s, '2028-03-05'), c.progressStart(c.emptyState(), '2026-03-05')], ['2026-03-01', c.addDays('2028-03-05', -399), '2026-03-05']);
+});

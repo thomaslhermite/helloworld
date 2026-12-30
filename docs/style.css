@@ -194,7 +194,10 @@ h1 { padding-right: 44px; }
 .gauge svg { display: block; width: 100%; margin-bottom: 6px; }
 .gauge strong { display: block; font-size: 16px; }
 .gauge circle { fill: none; stroke: var(--track); stroke-width: 13; stroke-linecap: round; }
-.gauge text { font-size: 27px; font-weight: 700; fill: var(--ink); }
+.gauge .count { font-size: 15px; font-weight: 500; fill: var(--muted); }
+.flame-mark { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+.flame-line { margin: 14px 0 0; text-align: center; font-size: 16px; font-weight: 600; }
+.gauge text { font-size: 26px; font-weight: 700; fill: var(--ink); }
 .gauge.day .ring { stroke: var(--c0); }
 .gauge.week .ring { stroke: var(--c1); }
 .gauge.month .ring { stroke: var(--c3); }
@@ -463,3 +466,5 @@ a { color: var(--accent); }
 .word-got .thanks-icon { font-size: 28px; line-height: 1.1; }
 .word-got strong, .word-got .sub { display: block; }
 .word-got p { margin: 4px 0; font-size: 18px; overflow-wrap: anywhere; white-space: pre-line; }
+.progress { touch-action: pan-y; overflow-x: clip; }
+@media (prefers-reduced-motion: no-preference) { .progress .moved { animation: slide .18s ease-out; } }
